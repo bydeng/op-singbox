@@ -102,6 +102,8 @@ SINGBOX_INSTALL_MODE=yacd sh /tmp/singbox-install.sh
 - Yacd 上游源码包
 - 手动/安装时规则更新中的 GitHub 规则 URL（会从 `gh-proxy.com` 前缀切到选中代理）
 
+两个默认加速地址不代理 `codeload.github.com`，所以选中它们时，脚本会把源码包地址先改写为等价的 `https://github.com/<owner>/<repo>/archive/<ref>.tar.gz`，再添加加速前缀；未选择代理时仍使用原来的 codeload 地址。直接 GitHub Release 和 raw 规则 URL 则直接添加前缀。
+
 选中代理失败或超时时，会回退默认直连/镜像策略；下载后的 SHA256 或规则候选配置校验不会被跳过。设置后从主菜单选择其他模式，本次下载立即使用新代理；即使脚本已经启动，也不用先退出重跑。
 
 临时覆盖可设置 `SINGBOX_INSTALL_GITHUB_PROXY=<前缀>`（设为空字符串可临时禁用）。该环境变量只影响当前进程，不改已保存的选择。

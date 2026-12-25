@@ -80,6 +80,7 @@ grep -q 'PROXY_DEFAULT_1="https://github.ddyb.cc/"' install.sh || fail "default 
 grep -q 'PROXY_DEFAULT_2="https://ghp.ddyb.cc/"' install.sh || fail "default GitHub proxy 2 missing"
 grep -q 'manage_proxy' install.sh || fail "proxy menu handler missing"
 grep -q 'GITHUB_PROXY_PREFIX' assets/rules/singbox-install-update-rules || fail "rule updater must honor selected GitHub proxy"
+grep -q 'github_proxy_download_target' install.sh || fail "codeload-to-github archive proxy rewrite missing"
 
 # Bootstrap downloads must be bounded and prefer the mirror to avoid an
 # indefinite "downloading from GitHub" state on constrained networks.

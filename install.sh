@@ -152,9 +152,10 @@ fetch_with_mirror() {
 			*) mirror_prefix="${mirror_prefix}/" ;;
 		esac
 	fi
-	if [ -n "$PROXY_PREFIX" ] && is_github_download_url "$url"; then
+	local proxy_target=""
+	if [ -n "$PROXY_PREFIX" ] && proxy_target=$(github_proxy_download_target "$url"); then
 		say "使用已选 GitHub 加速代理：${PROXY_PREFIX}"
-		if fetch_file "${PROXY_PREFIX}${url}" "$dest" "$max_time"; then return 0; fi
+		if fetch_file "${PROXY_PREFIX}${proxy_target}" "$dest" "$max_time"; then return 0; fi
 		warn "已选加速代理下载失败或超时，回退默认下载方式..."
 	fi
 	local mirror_tried=0
@@ -400,6 +401,27 @@ is_github_download_url() {
 		https://release-assets.githubusercontent.com/*|https://gist.githubusercontent.com/*)
 			return 0 ;;
 	esac
+	return 1
+}
+
+github_proxy_download_target() {
+	# The two built-in accelerators proxy github.com but not codeload.github.com.
+	# Rewrite source archives to GitHub's equivalent archive URL before
+	# prepending the selected accelerator. Other GitHub URLs stay unchanged.
+	case "$1" in
+		https://codeload.github.com/*/tar.gz/*)
+			local rest="${1#https://codeload.github.com/}"
+			local repo="${rest%%/tar.gz/*}"
+			local ref="${rest#*/tar.gz/}"
+			if [ -n "$repo" ] && [ -n "$ref" ]; then
+				printf 'https://github.com/%s/archive/%s.tar.gz' "$repo" "$ref"
+				return 0
+			fi ;;
+	esac
+	if is_github_download_url "$1"; then
+		printf '%s' "$1"
+		return 0
+	fi
 	return 1
 }
 
