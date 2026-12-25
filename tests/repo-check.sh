@@ -1,0 +1,43 @@
+#!/bin/sh
+# Lightweight repository self-check. Run from a checkout: sh tests/repo-check.sh
+set -eu
+cd "$(dirname "$0")/.."
+
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+[ -f install.sh ] || fail "install.sh missing"
+[ -f assets/yacd/group-icons.json ] || fail "group-icons.json missing"
+[ -f assets/yacd/policy-icons.css ] || fail "policy-icons.css missing"
+
+# Syntax checks (ash is enough for install.sh).
+sh -n install.sh || fail "install.sh syntax"
+
+# Mapping must contain exactly 29 groups, 29 distinct icons, and all files present.
+mapcount=$(grep -c '"tag":' assets/yacd/group-icons.json || true)
+[ "$mapcount" = 29 ] || fail "expected 29 mapped groups, got $mapcount"
+iconcount=$(grep -c '"icon":' assets/yacd/group-icons.json || true)
+[ "$iconcount" = 29 ] || fail "expected 29 icon entries, got $iconcount"
+for f in $(sed -n 's/.*"icon": "\([^"]*\)".*/\1/p' assets/yacd/group-icons.json); do
+	[ -s "assets/yacd/policy-icons/$f" ] || fail "missing mapped icon: $f"
+done
+
+# Critical corrected mappings: automatic regions use code badges; Google uses
+# the multicolor G icon, never the old wordmark.
+grep -A1 '"tag": "日本自动"' assets/yacd/group-icons.json | grep -q '"icon": "JP.png"' || fail "JP mapping"
+grep -A1 '"tag": "美国自动"' assets/yacd/group-icons.json | grep -q '"icon": "US.png"' || fail "US mapping"
+grep -A1 '"tag": "Google"' assets/yacd/group-icons.json | grep -q '"icon": "Google_Search.png"' || fail "Google mapping"
+grep -A1 '"tag": "哔哩哔哩"' assets/yacd/group-icons.json | grep -q '"icon": "bilibili.png"' || fail "Bilibili mapping"
+
+# A private config or cache must never be present.
+for forbidden in config/config.json config/sub.json config/xbsj.json config/cache.db; do
+	[ ! -e "$forbidden" ] || fail "private runtime file must not be in repo: $forbidden"
+done
+
+# Minimal secret-looking patterns in text files (strip binary assets first).
+if grep -RIlE '(gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]+)' \
+	--exclude='*.png' --exclude='*.ico' --exclude='*.ttf' --exclude='*.woff*' --exclude='*.jpg' \
+	. >/dev/null 2>&1; then
+	fail "possible leaked production token found"
+fi
+
+printf 'OK: repo self-check passed (%s mapped groups, %s icons)\n' "$mapcount" "$iconcount"

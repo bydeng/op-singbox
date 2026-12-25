@@ -1,0 +1,3 @@
+# Default reF1nd sing-box release archives (SHA256)
+adb2bba70b9aed6050d4bb3c4f3852c65e551c81f225af1a58f88b180b366fda  sing-box-1.14.6-reF1nd-linux-arm64-musl.tar.gz
+ce4c39d48ae7780dab57891847e2a07f6a19d369fc35867f48d172c7755f08d8  sing-box-1.14.6-reF1nd-linux-amd64-musl.tar.gz

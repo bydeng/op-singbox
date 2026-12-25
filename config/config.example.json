@@ -1,0 +1,948 @@
+{
+  "$schema": "./schema.json",
+  "dns": {
+    "servers": [
+      {
+        "tag": "local",
+        "type": "local",
+        "prefer_go": true
+      },
+      {
+        "tag": "ali",
+        "type": "https",
+        "server": "223.5.5.5"
+      },
+      {
+        "tag": "tx",
+        "type": "https",
+        "server": "doh.pub",
+        "domain_resolver": "hosts"
+      },
+      {
+        "tag": "google",
+        "type": "https",
+        "server": "8.8.8.8",
+        "detour": "默认代理"
+      },
+      {
+        "tag": "fakeip",
+        "type": "fakeip",
+        "inet4_range": "198.19.0.0/16"
+      },
+      {
+        "type": "hosts",
+        "tag": "hosts",
+        "predefined": {
+          "doh.pub": [
+            "1.12.12.21",
+            "120.53.53.53"
+          ]
+        }
+      }
+    ],
+    "rules": [
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": [
+              "A",
+              "AAAA"
+            ]
+          },
+          {
+            "domain_regex": [
+              ".+"
+            ],
+            "invert": true
+          }
+        ],
+        "action": "reject"
+      },
+      {
+        "query_type": [
+          "HTTPS",
+          "SVCB"
+        ],
+        "action": "reject"
+      },
+      {
+        "clash_mode": "Direct",
+        "server": "ali"
+      },
+      {
+        "clash_mode": "Global",
+        "server": "fakeip"
+      },
+      {
+        "rule_set": "geosite-bilibili",
+        "query_type": [
+          "A",
+          "AAAA"
+        ],
+        "server": "fakeip",
+        "rewrite_ttl": 1
+      },
+      {
+        "rule_set": [
+          "fakeipfilter-cn",
+          "geosite-cn",
+          "geosite-microsoft@cn",
+          "geosite-apple@cn",
+          "geosite-private"
+        ],
+        "server": "ali"
+      },
+      {
+        "rule_set": "fakeipfilter-!cn",
+        "server": "google"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "query_type": [
+              "A",
+              "AAAA"
+            ]
+          },
+          {
+            "rule_set": "geosite-geolocation-!cn",
+            "invert": true
+          }
+        ],
+        "action": "evaluate",
+        "server": "google",
+        "client_subnet": "223.5.5.0/24",
+        "timeout": "2s"
+      },
+      {
+        "match_response": true,
+        "rule_set": "geoip-cn",
+        "server": "ali"
+      },
+      {
+        "query_type": [
+          "A",
+          "AAAA"
+        ],
+        "server": "fakeip",
+        "rewrite_ttl": 1
+      }
+    ],
+    "final": "google",
+    "strategy": "ipv4_only",
+    "cache_capacity": 8192,
+    "optimistic": {
+      "enabled": true
+    },
+    "reverse_mapping": true
+  },
+  "outbounds": [
+    {
+      "tag": "默认代理",
+      "type": "selector",
+      "outbounds": [
+        "日本手动",
+        "香港手动",
+        "台湾手动",
+        "新加坡手动",
+        "韩国手动",
+        "德国手动",
+        "美国手动",
+        "日本自动",
+        "香港自动",
+        "台湾自动",
+        "新加坡自动",
+        "韩国自动",
+        "德国自动",
+        "美国自动",
+        "手动选择",
+        "自动选择"
+      ]
+    },
+    {
+      "tag": "手动选择",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "type": "selector"
+    },
+    {
+      "tag": "AI",
+      "type": "selector",
+      "outbounds": [
+        "日本手动",
+        "香港手动",
+        "台湾手动",
+        "新加坡手动",
+        "韩国手动",
+        "德国手动",
+        "美国手动",
+        "日本自动",
+        "香港自动",
+        "台湾自动",
+        "新加坡自动",
+        "韩国自动",
+        "德国自动",
+        "美国自动",
+        "手动选择",
+        "自动选择"
+      ]
+    },
+    {
+      "tag": "YouTube",
+      "type": "selector",
+      "outbounds": [
+        "日本手动",
+        "香港手动",
+        "台湾手动",
+        "新加坡手动",
+        "韩国手动",
+        "德国手动",
+        "美国手动",
+        "日本自动",
+        "香港自动",
+        "台湾自动",
+        "新加坡自动",
+        "韩国自动",
+        "德国自动",
+        "美国自动",
+        "手动选择",
+        "自动选择"
+      ]
+    },
+    {
+      "tag": "Google",
+      "type": "selector",
+      "outbounds": [
+        "日本手动",
+        "香港手动",
+        "台湾手动",
+        "新加坡手动",
+        "韩国手动",
+        "德国手动",
+        "美国手动",
+        "日本自动",
+        "香港自动",
+        "台湾自动",
+        "新加坡自动",
+        "韩国自动",
+        "德国自动",
+        "美国自动",
+        "手动选择",
+        "自动选择"
+      ]
+    },
+    {
+      "tag": "Github",
+      "type": "selector",
+      "outbounds": [
+        "日本手动",
+        "香港手动",
+        "台湾手动",
+        "新加坡手动",
+        "韩国手动",
+        "德国手动",
+        "美国手动",
+        "日本自动",
+        "香港自动",
+        "台湾自动",
+        "新加坡自动",
+        "韩国自动",
+        "德国自动",
+        "美国自动",
+        "手动选择",
+        "自动选择"
+      ]
+    },
+    {
+      "tag": "OneDrive",
+      "type": "selector",
+      "outbounds": [
+        "日本手动",
+        "香港手动",
+        "台湾手动",
+        "新加坡手动",
+        "韩国手动",
+        "德国手动",
+        "美国手动",
+        "日本自动",
+        "香港自动",
+        "台湾自动",
+        "新加坡自动",
+        "韩国自动",
+        "德国自动",
+        "美国自动",
+        "手动选择",
+        "自动选择",
+        "直连"
+      ]
+    },
+    {
+      "tag": "Microsoft",
+      "type": "selector",
+      "outbounds": [
+        "日本手动",
+        "香港手动",
+        "台湾手动",
+        "新加坡手动",
+        "韩国手动",
+        "德国手动",
+        "美国手动",
+        "日本自动",
+        "香港自动",
+        "台湾自动",
+        "新加坡自动",
+        "韩国自动",
+        "德国自动",
+        "美国自动",
+        "手动选择",
+        "自动选择",
+        "直连"
+      ]
+    },
+    {
+      "tag": "Apple",
+      "type": "selector",
+      "outbounds": [
+        "日本手动",
+        "香港手动",
+        "台湾手动",
+        "新加坡手动",
+        "韩国手动",
+        "德国手动",
+        "美国手动",
+        "日本自动",
+        "香港自动",
+        "台湾自动",
+        "新加坡自动",
+        "韩国自动",
+        "德国自动",
+        "美国自动",
+        "手动选择",
+        "自动选择",
+        "直连"
+      ]
+    },
+    {
+      "tag": "Telegram",
+      "type": "selector",
+      "outbounds": [
+        "日本手动",
+        "香港手动",
+        "台湾手动",
+        "新加坡手动",
+        "韩国手动",
+        "德国手动",
+        "美国手动",
+        "日本自动",
+        "香港自动",
+        "台湾自动",
+        "新加坡自动",
+        "韩国自动",
+        "德国自动",
+        "美国自动",
+        "手动选择",
+        "自动选择"
+      ]
+    },
+    {
+      "tag": "Steam",
+      "type": "selector",
+      "outbounds": [
+        "日本手动",
+        "香港手动",
+        "台湾手动",
+        "新加坡手动",
+        "韩国手动",
+        "德国手动",
+        "美国手动",
+        "日本自动",
+        "香港自动",
+        "台湾自动",
+        "新加坡自动",
+        "韩国自动",
+        "德国自动",
+        "美国自动",
+        "手动选择",
+        "自动选择"
+      ]
+    },
+    {
+      "tag": "哔哩哔哩",
+      "type": "selector",
+      "outbounds": [
+        "日本手动",
+        "香港手动",
+        "台湾手动",
+        "新加坡手动",
+        "韩国手动",
+        "德国手动",
+        "美国手动",
+        "日本自动",
+        "香港自动",
+        "台湾自动",
+        "新加坡自动",
+        "韩国自动",
+        "德国自动",
+        "美国自动",
+        "手动选择",
+        "自动选择",
+        "直连"
+      ],
+      "default": "直连"
+    },
+    {
+      "tag": "日本手动",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "include": "日本|JP|东京|大阪|🇯🇵",
+      "type": "selector"
+    },
+    {
+      "tag": "香港手动",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "include": "香港|HK|🇭🇰",
+      "type": "selector"
+    },
+    {
+      "tag": "台湾手动",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "include": "(?i)台湾|台灣|TW|Taiwan|Taipei|台北|🇹🇼",
+      "type": "selector"
+    },
+    {
+      "tag": "新加坡手动",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "include": "(?i)新加坡|狮城|獅城|SG|Singapore|🇸🇬",
+      "type": "selector"
+    },
+    {
+      "tag": "韩国手动",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "include": "(?i)韩国|韓國|南韩|南韓|KR|Korea|Seoul|首尔|首爾|🇰🇷",
+      "type": "selector"
+    },
+    {
+      "tag": "德国手动",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "include": "德国|DE|法兰克福|🇩🇪",
+      "type": "selector"
+    },
+    {
+      "tag": "美国手动",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "include": "美国|US|洛杉矶|圣何塞|西雅图|🇺🇸",
+      "type": "selector"
+    },
+    {
+      "tag": "日本自动",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "include": "日本|JP|东京|大阪|🇯🇵",
+      "type": "urltest",
+      "url": "https://clients1.google.com/generate_204",
+      "interval": "30m",
+      "tolerance": 100
+    },
+    {
+      "tag": "香港自动",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "include": "香港|HK|🇭🇰",
+      "type": "urltest",
+      "url": "https://clients1.google.com/generate_204",
+      "interval": "30m",
+      "tolerance": 100
+    },
+    {
+      "tag": "台湾自动",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "include": "(?i)台湾|台灣|TW|Taiwan|Taipei|台北|🇹🇼",
+      "type": "urltest",
+      "url": "https://clients1.google.com/generate_204",
+      "interval": "30m",
+      "tolerance": 100
+    },
+    {
+      "tag": "新加坡自动",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "include": "(?i)新加坡|狮城|獅城|SG|Singapore|🇸🇬",
+      "type": "urltest",
+      "url": "https://clients1.google.com/generate_204",
+      "interval": "30m",
+      "tolerance": 100
+    },
+    {
+      "tag": "韩国自动",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "include": "(?i)韩国|韓國|南韩|南韓|KR|Korea|Seoul|首尔|首爾|🇰🇷",
+      "type": "urltest",
+      "url": "https://clients1.google.com/generate_204",
+      "interval": "30m",
+      "tolerance": 100
+    },
+    {
+      "tag": "德国自动",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "include": "德国|DE|法兰克福|🇩🇪",
+      "type": "urltest",
+      "url": "https://clients1.google.com/generate_204",
+      "interval": "30m",
+      "tolerance": 100
+    },
+    {
+      "tag": "美国自动",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "include": "美国|US|洛杉矶|圣何塞|西雅图|🇺🇸",
+      "type": "urltest",
+      "url": "https://clients1.google.com/generate_204",
+      "interval": "30m",
+      "tolerance": 100
+    },
+    {
+      "tag": "自动选择",
+      "providers": [
+        "sub",
+        "xbsj"
+      ],
+      "type": "urltest",
+      "url": "https://clients1.google.com/generate_204",
+      "interval": "30m",
+      "tolerance": 100
+    },
+    {
+      "tag": "漏网之鱼",
+      "type": "selector",
+      "outbounds": [
+        "默认代理",
+        "日本手动",
+        "香港手动",
+        "台湾手动",
+        "新加坡手动",
+        "韩国手动",
+        "德国手动",
+        "美国手动",
+        "日本自动",
+        "香港自动",
+        "台湾自动",
+        "新加坡自动",
+        "韩国自动",
+        "德国自动",
+        "美国自动",
+        "手动选择",
+        "自动选择",
+        "直连"
+      ]
+    },
+    {
+      "tag": "GLOBAL",
+      "type": "selector",
+      "outbounds": [
+        "默认代理",
+        "手动选择",
+        "AI",
+        "YouTube",
+        "Google",
+        "Github",
+        "OneDrive",
+        "Microsoft",
+        "Apple",
+        "Telegram",
+        "Steam",
+        "哔哩哔哩",
+        "日本手动",
+        "香港手动",
+        "台湾手动",
+        "新加坡手动",
+        "韩国手动",
+        "德国手动",
+        "美国手动",
+        "日本自动",
+        "香港自动",
+        "台湾自动",
+        "新加坡自动",
+        "韩国自动",
+        "德国自动",
+        "美国自动",
+        "自动选择",
+        "漏网之鱼",
+        "直连"
+      ]
+    },
+    {
+      "tag": "直连",
+      "type": "direct",
+      "domain_resolver": "ali"
+    }
+  ],
+  "http_clients": [
+    {
+      "tag": "直连下载",
+      "detour": "直连"
+    }
+  ],
+  "route": {
+    "rules": [
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "port": [
+              53,
+              853
+            ],
+            "invert": true
+          },
+          {
+            "clash_mode": "Global",
+            "invert": true
+          },
+          {
+            "type": "logical",
+            "mode": "or",
+            "rules": [
+              {
+                "ip_is_private": true
+              },
+              {
+                "rule_set": "geoip-cn"
+              }
+            ]
+          }
+        ],
+        "action": "bypass"
+      },
+      {
+        "type": "logical",
+        "mode": "or",
+        "rules": [
+          {
+            "domain_suffix": "push.apple.com"
+          },
+          {
+            "rule_set": "geoip-telegram"
+          }
+        ],
+        "invert": true,
+        "action": "sniff",
+        "sniffer": [
+          "http",
+          "tls",
+          "stun",
+          "quic",
+          "dns"
+        ],
+        "timeout": "100ms"
+      },
+      {
+        "type": "logical",
+        "mode": "or",
+        "rules": [
+          {
+            "port": 53
+          },
+          {
+            "protocol": "dns"
+          }
+        ],
+        "action": "hijack-dns"
+      },
+      {
+        "ip_is_private": true,
+        "outbound": "直连"
+      },
+      {
+        "type": "logical",
+        "mode": "or",
+        "rules": [
+          {
+            "port": 853
+          },
+          {
+            "protocol": [
+              "stun",
+              "quic"
+            ]
+          }
+        ],
+        "action": "reject",
+        "no_drop": true
+      },
+      {
+        "ip_cidr": [
+          "8.218.1.244/32"
+        ],
+        "outbound": "直连"
+      },
+      {
+        "network": "icmp",
+        "action": "resolve"
+      },
+      {
+        "network": "icmp",
+        "outbound": "直连"
+      },
+      {
+        "clash_mode": "Direct",
+        "outbound": "直连"
+      },
+      {
+        "clash_mode": "Global",
+        "outbound": "GLOBAL"
+      },
+      {
+        "rule_set": "geosite-private",
+        "outbound": "直连"
+      },
+      {
+        "rule_set": "geosite-category-ai-!cn",
+        "outbound": "AI"
+      },
+      {
+        "rule_set": "geosite-youtube",
+        "outbound": "YouTube"
+      },
+      {
+        "rule_set": "geosite-google",
+        "outbound": "Google"
+      },
+      {
+        "rule_set": "geosite-github",
+        "outbound": "Github"
+      },
+      {
+        "rule_set": "geosite-onedrive",
+        "outbound": "OneDrive"
+      },
+      {
+        "rule_set": "geosite-microsoft@cn",
+        "outbound": "直连"
+      },
+      {
+        "rule_set": "geosite-microsoft",
+        "outbound": "Microsoft"
+      },
+      {
+        "rule_set": "geosite-apple@cn",
+        "outbound": "直连"
+      },
+      {
+        "rule_set": "geosite-apple",
+        "outbound": "Apple"
+      },
+      {
+        "rule_set": "geosite-telegram",
+        "outbound": "Telegram"
+      },
+      {
+        "rule_set": "geosite-steam@cn",
+        "outbound": "直连"
+      },
+      {
+        "rule_set": "geosite-steam",
+        "outbound": "Steam"
+      },
+      {
+        "rule_set": "geosite-bilibili",
+        "outbound": "哔哩哔哩"
+      },
+      {
+        "rule_set": "geosite-geolocation-!cn",
+        "outbound": "默认代理"
+      },
+      {
+        "inbound": "mixed-in",
+        "action": "resolve"
+      },
+      {
+        "rule_set": "geoip-telegram",
+        "outbound": "Telegram"
+      },
+      {
+        "rule_set": "geoip-cn",
+        "outbound": "直连"
+      }
+    ],
+    "rule_set": [
+      {
+        "tag": [
+          "fakeipfilter-cn",
+          "fakeipfilter-!cn"
+        ],
+        "type": "remote",
+        "format": "source",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/qichiyuhub/rule/refs/heads/main/rules/{tag}.json"
+      },
+      {
+        "tag": [
+          "geosite-category-ai-!cn",
+          "geosite-youtube",
+          "geosite-google",
+          "geosite-github",
+          "geosite-onedrive",
+          "geosite-microsoft",
+          "geosite-microsoft@cn",
+          "geosite-apple",
+          "geosite-apple@cn",
+          "geosite-telegram",
+          "geosite-steam@cn",
+          "geosite-steam",
+          "geosite-bilibili",
+          "geosite-geolocation-!cn",
+          "geosite-cn",
+          "geosite-private"
+        ],
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/{tag}.srs"
+      },
+      {
+        "tag": "geoip-telegram",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/telegram.srs"
+      },
+      {
+        "tag": "geoip-cn",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://gh-proxy.com/https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs"
+      }
+    ],
+    "final": "漏网之鱼",
+    "default_http_client": "直连下载",
+    "auto_detect_interface": true,
+    "default_domain_resolver": {
+      "server": "ali"
+    }
+  },
+  "inbounds": [
+    {
+      "tag": "tun-in",
+      "type": "tun",
+      "address": [
+        "172.19.0.1/30",
+        "fdfe:dcba:9876::1/126"
+      ],
+      "auto_route": true,
+      "auto_redirect": true
+    },
+    {
+      "tag": "mixed-in",
+      "type": "mixed",
+      "listen": "0.0.0.0",
+      "listen_port": 7890
+    }
+  ],
+  "services": [
+    {
+      "type": "api",
+      "listen": "0.0.0.0",
+      "listen_port": 9090,
+      "secret": "REPLACE_WITH_YOUR_DASHBOARD_API_SECRET",
+      "dashboard": {
+        "enabled": true,
+        "path": "/etc/singbox/dashboard"
+      }
+    }
+  ],
+  "experimental": {
+    "cache_file": {
+      "enabled": true,
+      "path": "/etc/singbox/cache.db",
+      "store_dns": true,
+      "store_fakeip": true
+    },
+    "clash_api": {
+      "external_controller": "0.0.0.0:9095",
+      "external_ui": "/etc/singbox/ui",
+      "secret": "REPLACE_WITH_YOUR_CLASH_API_SECRET",
+      "default_mode": "Rule"
+    }
+  },
+  "certificate": {
+    "store": "chrome"
+  },
+  "ntp": {
+    "enabled": true,
+    "server": "time.apple.com"
+  },
+  "log": {
+    "disabled": false,
+    "level": "info",
+    "timestamp": true
+  },
+  "providers": [
+    {
+      "type": "remote",
+      "tag": "sub",
+      "url": "https://sub.example.invalid/REPLACE_WITH_YOUR_SUB_SUBSCRIPTION_URL",
+      "path": "/etc/singbox/sub.json",
+      "update_interval": "6h",
+      "health_check": {
+        "enabled": true,
+        "url": "https://www.gstatic.com/generate_204",
+        "interval": "10m",
+        "timeout": "3s"
+      }
+    },
+    {
+      "type": "remote",
+      "tag": "xbsj",
+      "url": "https://sub.example.invalid/REPLACE_WITH_YOUR_XBSJ_SUBSCRIPTION_URL",
+      "path": "/etc/singbox/xbsj.json",
+      "update_interval": "6h",
+      "health_check": {
+        "enabled": true,
+        "url": "https://www.gstatic.com/generate_204",
+        "interval": "10m",
+        "timeout": "3s"
+      }
+    }
+  ]
+}

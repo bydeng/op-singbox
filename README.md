@@ -1,0 +1,211 @@
+# op-singbox
+
+面向 **OpenWrt 25.x（x86_64 / aarch64）** 的 sing-box **reF1nd** 通用一键安装器。
+
+它把一套已经验证过的自托管 sing-box 方案打包为可重复安装的项目：
+
+- sing-box **reF1nd fork**（必须是 reF1nd，官方版不支持配置里的 `providers`）
+- TUN 透明代理 + 混合代理的完整配置结构（providers、策略组、rules、DNS/FakeIP）
+- OpenWrt procd 服务、开机自启、重载、依赖检查
+- 自定义 LuCI 管理页 **luci-app-singbox**
+- Yacd 策略组图标注入，可在 Yacd 更新后单独恢复
+- 每日配置备份 crontab、sysctl 转发设置
+- 安装前备份、失败自动回滚、幂等重复运行
+
+> 本项目只分发脚本、公开 UI 与图标。**不会把真实订阅 URL、token、API 密钥、节点凭据或 `cache.db` 放进公开仓库。**
+
+## 支持范围
+
+| 项目 | 支持 |
+|---|---|
+| 系统 | OpenWrt / ImmortalWrt 25.x |
+| 架构 | `uname -m` = `x86_64` 或 `aarch64` |
+| sing-box | reF1nd fork；默认固定 `1.14.6-reF1nd` |
+| 压缩包 | `amd64-musl` / `arm64-musl` |
+| 安装方式 | 在目标路由器本地以 root 执行 |
+
+不写死任何路由器 IP、板卡、接口名、WAN/LAN 网段、磁盘布局或主机名。设备依赖在运行时检测。
+
+## 快速开始
+
+把脚本保存到路由器再运行（脚本需要 `assets/`，单独下载 raw 脚本时会自动下载仓库 tarball）：
+
+```sh
+wget -O /tmp/op-singbox-install.sh \
+  https://raw.githubusercontent.com/bydeng/op-singbox/main/install.sh
+sh /tmp/op-singbox-install.sh
+```
+
+交互菜单：
+
+1. **全量安装 / 更新**：sing-box 二进制、配置结构、依赖、procd 服务、LuCI、Yacd 图标、备份任务、sysctl。
+2. **仅修改 / 恢复 Yacd 图标**：只改 Yacd 静态前端，不动二进制、配置、订阅缓存和运行状态。
+
+非交互：
+
+```sh
+sh install.sh full
+sh install.sh yacd
+```
+
+如果当前环境里脚本旁边没有 `assets/`，会自动从本仓库下载源码 tarball 后继续执行。
+非交互模式可通过环境变量传入（用于 `wget | sh`）：
+
+```sh
+OP_SINGBOX_MODE=yacd sh /tmp/op-singbox-install.sh
+```
+
+## 全量安装时配置怎么处理
+
+真实配置是私有数据，不在公开仓库里。全量安装有三种情况：
+
+### 1. 目标设备已有 `/etc/singbox/config.json`
+
+直接复用现有配置目录（包括 `sub.json`、其他订阅缓存、`cache.db`、UI），只升级二进制、服务、LuCI、备份脚本和图标。不会清空或重置已有配置和策略组选择。
+
+### 2. 全新设备，用 `--config` 导入私有配置包
+
+```sh
+sh install.sh full --config /root/op-singbox-private.tar.gz
+```
+
+`--config` 可以是目录，也可以是 `.tar.gz`。包内应保留 `/etc/singbox` 的相对结构，例如：
+
+```sh
+tar -czf op-singbox-private.tar.gz -C /etc/singbox .
+# 或者： tar -czf op-singbox-private.tar.gz -C /etc singbox
+```
+
+导入包会放到 `/etc/singbox/`，至少应含 `config.json`，建议一起带上 `sub.json`、`xbsj.json`、`cache.db` 等。脚本会校验归档路径，拒绝绝对路径或 `..`。
+
+### 3. 全新设备，没有私有配置
+
+脚本会安装完整的程序、LuCI、Yacd、dashboard、`schema.json`，并把脱敏模板放到 `/etc/singbox/config.example.json`。**不会把带占位符的模板当作真实 `config.json` 启用或启动服务。** 安装完成后按提示导入真实配置：
+
+```sh
+sh install.sh full --config /root/private-op-singbox.tar.gz
+```
+
+脱敏模板来自当前生产配置的结构：29 个 Yacd 策略组、所有地区手动/自动组、功能组、哔哩哔哩分流与 FakeIP、GLOBAL 排序等均保留；订阅 URL 与 API secret 是明确占位符，需由你自己的私有配置提供。
+
+## 默认安装的组件
+
+| 路径 | 说明 |
+|---|---|
+| `/usr/local/bin/sing-box` | reF1nd 静态 musl 二进制 |
+| `/etc/singbox/` | 配置、缓存、schema、ui、dashboard |
+| `/etc/init.d/sing-box` | procd 服务；启动前等待默认路由最多 30s；reload 通过 `procd_send_signal` 发 HUP |
+| `/etc/sysctl.d/99-singbox.conf` | IPv4/IPv6 forwarding |
+| `/etc/crontabs/root` | 每天 03:30 的配置备份任务 |
+| `/root/singbox_backup/backup.sh` | 备份 config、provider 缓存、init 脚本，保留 30 天 |
+| `/www/luci-static/resources/view/singbox/main.js` | LuCI 管理页 |
+| `/usr/libexec/singbox-ctl` | LuCI 的受限后端 helper |
+| `/usr/share/luci/menu.d/luci-app-singbox.json` | LuCI 菜单“服务 → sing-box” |
+| `/usr/share/rpcd/acl.d/luci-app-singbox.json` | rpcd ACL |
+
+LuCI 管理页功能：运行状态、启动/停止/重启、开机自启、版本与 GitHub 更新检查、配置编辑（JSON 语法 + `sing-box check` 校验 + 热加载）、服务日志、添加/删除 `providers`。
+
+## 依赖
+
+脚本用 OpenWrt 25 的 `apk` 自动补装缺少的包：
+
+`kmod-tun`、`bash`、`ca-bundle`、`uclient-fetch`、`luci-base`、`rpcd`、`uhttpd`、`rpcd-mod-file`。
+
+sing-box 的 TUN 自动重定向还依赖系统 nftables 能力（当前 OpenWrt 25 的 firewall4 默认环境具备对应内核模块）。
+
+## 架构、版本与校验
+
+| 架构 | reF1nd 资产 | SHA256（默认 1.14.6-reF1nd，压缩包） |
+|---|---|---|
+| aarch64 | `sing-box-1.14.6-reF1nd-linux-arm64-musl.tar.gz` | `adb2bba70b9aed6050d4bb3c4f3852c65e551c81f225af1a58f88b180b366fda` |
+| x86_64 | `sing-box-1.14.6-reF1nd-linux-amd64-musl.tar.gz` | `ce4c39d48ae7780dab57891847e2a07f6a19d369fc35867f48d172c7755f08d8` |
+
+默认版本校验和来自 GitHub Release API 的 asset digest。`--version <版本>` / `SINGBOX_VERSION` 可覆盖版本；非默认版本需同时给 `SINGBOX_SHA256=<sha256>`。
+
+如果路由器直连 GitHub Release 较慢或超时，下载器会自动回退到 `https://gh-proxy.com/` 前缀镜像，并在下载后继续用固定的 SHA256 校验完整性。镜像仅作为传输通道，不能绕过校验。可用 `OP_SINGBOX_MIRROR=<前缀>` 覆盖，设为空字符串则禁用镜像回退。
+
+## Yacd 图标注入
+
+```sh
+sh install.sh yacd
+```
+
+行为：
+
+- 备份现有 `ui/index.html`、`ui/sw.js`、`ui/assets/policy-icons/` 到 `/root/op-singbox-backups/`
+- 只复制本地 PNG 到 `/etc/singbox/ui/assets/policy-icons/`
+- 在 `index.html` 的 `</head>` 前写入唯一一个 `<style id="sing-box-policy-icons">…</style>`，先移除旧同名块
+- 不依赖旧 Yacd 的 JS/CSS 文件名，也不覆盖它们
+- 注入后重新计算 `index.html` MD5，并更新 `sw.js` 里 `{"revision":"<md5>","url":"index.html"}` 的 revision
+- 检查 Yacd bundle 中的 `_cardHeader_` / `_name_` 类名前缀；不匹配就中止并回滚，避免刷坏面板
+- 幂等，可反复执行
+
+如果替换/更新 Yacd 导致图标消失，只需再跑一次 `sh install.sh yacd`。
+
+策略组→图标严格映射见 [`assets/yacd/group-icons.json`](assets/yacd/group-icons.json)。29 个组、29 个图标：
+
+- 手动地区组：真实国旗 `Japan.png`、`Hong_Kong.png`、`Taiwan.png`、`Singapore.png`、`Korea.png`、`Germany.png`、`United_States.png`
+- 自动地区组（URLTest）：代码徽章 `JP.png`、`HK.png`、`TW.png`、`SG.png`、`KR.png`、`DE.png`、`US.png`
+- Google：`Google_Search.png`（多色 G）
+- 哔哩哔哩：`bilibili.png`
+- 其他：见映射 JSON
+
+图标来自 [Qure Color（Koolson/Qure）](https://github.com/Koolson/Qure)，来源索引页为 <https://clashios.app/blog/icon-set>。Qure 的归属与非商业声明见 [`assets/yacd/QURE_README.md`](assets/yacd/QURE_README.md)。本仓库只引用/打包这些图标用于自托管面板，不主张图标版权。
+
+## 备份、回滚与失败处理
+
+每次安装（全量或仅 Yacd）都会在 `/root/op-singbox-backups/` 创建带时间戳目录（权限 0700），其中 `manifest` 记录原始目标是否存在及备份文件名。
+
+- 全量安装先下载、校验 SHA256、检查二进制版本；已有配置还会先用新二进制 `sing-box check`
+- 关键写操作开始后如果失败，EXIT trap 会恢复被替换的文件/目录并重启原来运行的服务
+- 依赖包安装不回滚（系统包管理器的正常副作用）
+- 日志/输出不打印 provider URL、token、密码或 API secret
+
+## 卸载
+
+本项目没有破坏性的一键卸载开关。需要卸载时先停止服务并禁止自启：
+
+```sh
+/etc/init.d/sing-box stop
+/etc/init.d/sing-box disable
+```
+
+然后按需删除/恢复安装的文件。若需要恢复到安装前，可从最近一次成功安装的备份目录手动恢复（先停止服务，再备份当前内容）：
+
+```sh
+B=/root/op-singbox-backups/<时间戳-PID>
+```
+
+`manifest` 每行是 `状态|原路径|备份文件名`：`present` 时原文件/目录在 `files/<备份文件名>`，`absent` 表示安装前本来不存在。Yacd 单模式备份只包含 `index.html`、`sw.js`、`policy-icons/`，不要用 Yacd 模式备份去恢复整个 `/etc/singbox`。
+
+如需彻底清理且无需回退：停止并禁用服务，删除 `/etc/singbox`、`/etc/init.d/sing-box`、二进制、LuCI 四个文件、备份脚本与 crontab 对应行、sysctl 文件；撤销 `rpcd`/cron 后重启相关服务。删除真实配置前请确认你有私有备份。
+
+## 安全注意事项
+
+- 不要把 `/etc/singbox/config.json`、`sub.json`、`xbsj.json`、`cache.db`、真实订阅 URL、API secret、路由器密码提交到公开 Git 仓库
+- 不要把完整 `/root/op-singbox-backups` 上传到公开位置
+- 默认 LuCI/Clash API 监听端口沿用当前配置，建议只在可信 LAN 使用，按需修改 secret
+- 执行前建议确认目标 OpenWrt 软件源可用、`/root` 有足够剩余空间（全量约需 180MB 以上临时/备份空间）
+
+## 已验证与未验证
+
+- 已实际下载 reF1nd `1.14.6-reF1nd` 的 arm64/amd64 release 资产，压缩包 SHA256 与 GitHub digest 一致；arm64 二进制已运行验证，amd64 解压后的 ELF 头为 x86-64
+- 已在 OpenWrt 25.12.2 aarch64 实机验证现有部署的 LuCI、Yacd 图标注入模式及全量脚本幂等安装
+- x86_64 走同一段 POSIX Shell 逻辑，仅 sing-box 资产名/SHA256/架构检测不同；尚未在真实 x86_64 OpenWrt 设备上做整机实装
+
+## 文件结构
+
+```text
+install.sh                      安装器入口（通用 POSIX sh）
+config/config.example.json      脱敏配置模板（真实密钥为占位符）
+assets/init/sing-box.init       OpenWrt procd 服务
+assets/luci/                    LuCI 页面、helper、menu、ACL
+assets/backup/backup.sh         每日配置备份脚本
+assets/sysctl/99-singbox.conf   IPv4/IPv6 forwarding
+assets/schema.json              sing-box JSON schema
+assets/ui-base/                 原始 Yacd 静态 UI（含 metacubexd 入口）
+assets/dashboard-base/          原始 dashboard 静态 UI
+assets/yacd/                    图标、CSS、group-icons.json、Qure 声明
+checksums.txt                   release 资源校验和
+tests/repo-check.sh             仓库自检脚本
+```

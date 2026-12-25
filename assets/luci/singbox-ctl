@@ -1,0 +1,86 @@
+#!/bin/sh
+# Constrained helper for the LuCI sing-box application (called through rpcd file.exec).
+set -u
+
+BIN=/usr/local/bin/sing-box
+CONF=/etc/singbox/config.json
+CAND=/etc/singbox/config.json.candidate
+
+case "$1" in
+version)
+	exec "$BIN" version
+	;;
+check)
+	[ -x "$BIN" ] || { echo "sing-box executable not found" >&2; exit 1; }
+	[ -f "$CAND" ] || { echo "no candidate configuration" >&2; exit 1; }
+	exec "$BIN" check -c "$CAND"
+	;;
+apply)
+	[ -f "$CAND" ] || { echo "没有待保存的配置" >&2; exit 1; }
+	if ! "$BIN" check -c "$CAND"; then
+		exit 1
+	fi
+	chmod 0600 "$CAND" || exit 1
+	mv -f "$CAND" "$CONF" || exit 1
+	sync
+	;;
+enabled)
+	/etc/init.d/sing-box enabled
+	;;
+enable)
+	/etc/init.d/sing-box enable
+	;;
+disable)
+	/etc/init.d/sing-box disable
+	;;
+update-check)
+	current="$("$BIN" version 2>/dev/null | head -n 1 | awk '{print $3}')"
+	[ -n "$current" ] || { echo "无法读取当前 sing-box 版本" >&2; exit 1; }
+	tmp="/tmp/singbox-update-check-$$"
+	tag=""
+	if uclient-fetch -q -T 15 -O "$tmp" "https://api.github.com/repos/reF1nd/sing-box-releases/releases/latest" >/dev/null 2>&1; then
+		tag="$(grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' "$tmp" | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')"
+	fi
+	if [ -z "$tag" ] && uclient-fetch -q -T 15 -O "$tmp" "https://github.com/reF1nd/sing-box-releases/releases/latest" >/dev/null 2>&1; then
+		tag="$(grep -o 'releases/tag/v[0-9][^"<]*' "$tmp" | head -n 1 | sed 's#releases/tag/##')"
+	fi
+	rm -f "$tmp"
+	[ -n "$tag" ] || { echo "无法获取 reF1nd/sing-box-releases 最新版本（GitHub API/Release 页面不可达）" >&2; exit 1; }
+	latest="${tag#v}"
+	available=0
+	[ "$current" = "$latest" ] || available=1
+	echo "current=$current"
+	echo "latest=$latest"
+	echo "available=$available"
+	echo "url=https://github.com/reF1nd/sing-box-releases/releases/tag/v$latest"
+	;;
+forget-cache)
+	# Remove only the cached subscription body after its provider has been
+	# removed from the config and sing-box has been reloaded. Never touch the
+	# live config/candidate, symlinks, or files outside /etc/singbox.
+	path="${2:-}"
+	case "$path" in
+	/etc/singbox/config.json|/etc/singbox/config.json.*|/etc/singbox/*/*|/etc/singbox/..*)
+		echo "拒绝删除该路径：$path" >&2
+		exit 2
+		;;
+	/etc/singbox/*.json)
+		if [ -L "$path" ]; then
+			echo "拒绝删除符号链接：$path" >&2
+			exit 2
+		fi
+		if [ -f "$path" ]; then
+			rm -f "$path" || exit 1
+		fi
+		;;
+	*)
+		echo "只允许删除 /etc/singbox/ 下的 provider 缓存文件：$path" >&2
+		exit 2
+		;;
+	esac
+	;;
+*)
+	echo "usage: singbox-ctl version|check|apply|enabled|enable|disable|update-check|forget-cache <path>" >&2
+	exit 2
+	;;
+esac

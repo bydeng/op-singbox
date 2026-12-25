@@ -1,0 +1,127 @@
+{
+  "source": "Qure Color by Koolson (https://github.com/Koolson/Qure), linked from https://clashios.app/blog/icon-set",
+  "groups": [
+    {
+      "tag": "默认代理",
+      "icon": "Proxy.png"
+    },
+    {
+      "tag": "手动选择",
+      "icon": "Static.png"
+    },
+    {
+      "tag": "AI",
+      "icon": "Bot.png"
+    },
+    {
+      "tag": "YouTube",
+      "icon": "YouTube.png"
+    },
+    {
+      "tag": "Google",
+      "icon": "Google_Search.png"
+    },
+    {
+      "tag": "Github",
+      "icon": "GitHub.png"
+    },
+    {
+      "tag": "OneDrive",
+      "icon": "OneDrive.png"
+    },
+    {
+      "tag": "Microsoft",
+      "icon": "Microsoft.png"
+    },
+    {
+      "tag": "Apple",
+      "icon": "Apple.png"
+    },
+    {
+      "tag": "Telegram",
+      "icon": "Telegram.png"
+    },
+    {
+      "tag": "Steam",
+      "icon": "Steam.png"
+    },
+    {
+      "tag": "哔哩哔哩",
+      "icon": "bilibili.png"
+    },
+    {
+      "tag": "日本手动",
+      "icon": "Japan.png"
+    },
+    {
+      "tag": "香港手动",
+      "icon": "Hong_Kong.png"
+    },
+    {
+      "tag": "台湾手动",
+      "icon": "Taiwan.png"
+    },
+    {
+      "tag": "新加坡手动",
+      "icon": "Singapore.png"
+    },
+    {
+      "tag": "韩国手动",
+      "icon": "Korea.png"
+    },
+    {
+      "tag": "德国手动",
+      "icon": "Germany.png"
+    },
+    {
+      "tag": "美国手动",
+      "icon": "United_States.png"
+    },
+    {
+      "tag": "日本自动",
+      "icon": "JP.png"
+    },
+    {
+      "tag": "香港自动",
+      "icon": "HK.png"
+    },
+    {
+      "tag": "台湾自动",
+      "icon": "TW.png"
+    },
+    {
+      "tag": "新加坡自动",
+      "icon": "SG.png"
+    },
+    {
+      "tag": "韩国自动",
+      "icon": "KR.png"
+    },
+    {
+      "tag": "德国自动",
+      "icon": "DE.png"
+    },
+    {
+      "tag": "美国自动",
+      "icon": "US.png"
+    },
+    {
+      "tag": "自动选择",
+      "icon": "Auto.png"
+    },
+    {
+      "tag": "漏网之鱼",
+      "icon": "Final.png"
+    },
+    {
+      "tag": "GLOBAL",
+      "icon": "Global.png"
+    }
+  ],
+  "source_repo_dir": "assets/yacd/policy-icons",
+  "target_dir": "/etc/singbox/ui/assets/policy-icons",
+  "stylesheet": "assets/yacd/policy-icons.css",
+  "selector": "#app [class*=\"_cardHeader_\"] > span[class*=\"_name_\"][title=\"<策略组名>\"]",
+  "icon_size": "22px 22px",
+  "padding_left": "30px"
+}

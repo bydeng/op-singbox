@@ -1,0 +1,671 @@
+#!/bin/sh
+# op-singbox installer - OpenWrt 25.x / x86_64 and aarch64 / sing-box reF1nd
+# BusyBox ash compatible.
+set -eu
+
+VERSION_DEFAULT="1.14.6-reF1nd"
+REPO_SLUG="${OP_SINGBOX_REPO:-bydeng/op-singbox}"
+REPO_BRANCH="${OP_SINGBOX_BRANCH:-main}"
+REPO_URL_ARCHIVE="https://codeload.github.com/${REPO_SLUG}/tar.gz/refs/heads/${REPO_BRANCH}"
+RELEASE_REPO="reF1nd/sing-box-releases"
+
+SINGBOX_DIR="/etc/singbox"
+SB_BIN="/usr/local/bin/sing-box"
+SB_INIT="/etc/init.d/sing-box"
+LUCI_BASE="/www/luci-static/resources/view/singbox"
+LUCI_CTL="/usr/libexec/singbox-ctl"
+LUCI_MENU="/usr/share/luci/menu.d/luci-app-singbox.json"
+LUCI_ACL="/usr/share/rpcd/acl.d/luci-app-singbox.json"
+BACKUP_ROOT="/root/op-singbox-backups"
+
+MODE="${OP_SINGBOX_MODE:-}"
+SINGBOX_VERSION="${SINGBOX_VERSION:-$VERSION_DEFAULT}"
+CONFIG_PACKAGE="${OP_SINGBOX_CONFIG:-}"
+CONFIG_DEPLOYED=0
+WORK_DIR=""
+BACKUP_DIR=""
+ROLLBACK_ARMED=0
+HONK_TOUCHED=0
+WAS_RUNNING=0
+WAS_ENABLED=0
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+ASSET_DIR="$SCRIPT_DIR/assets"
+
+say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m[op-singbox] WARNING:\033[0m %s\n' "$*" >&2; }
+die()  { printf '\033[1;31m[op-singbox] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+usage() {
+	cat <<'EOF'
+op-singbox - 通用 OpenWrt 25.x sing-box (reF1nd) 一键安装器
+
+用法:
+  sh install.sh                 交互式选择模式
+  sh install.sh full            全量安装/更新（默认版本 1.14.6-reF1nd）
+  sh install.sh yacd            仅注入/恢复 Yacd 策略组图标
+
+选项:
+  --mode full|yacd              同一作用（可与 install.sh 后直接跟模式）
+  --version <版本>              指定 reF1nd 版本，默认 1.14.6-reF1nd
+  --config <目录|tar.gz包>      全量安装时导入私有配置包（含 config.json、
+                                sub.json 等；真实凭据不会进入本项目）
+  --help                        显示本帮助
+
+环境变量:
+  OP_SINGBOX_MODE=full|yacd     适合 wget|sh 管道方式（非交互）
+  OP_SINGBOX_CONFIG=<路径>      等同 --config
+  SINGBOX_VERSION=<版本>        等同 --version
+  SINGBOX_SHA256=<sha256>       非默认版本时提供对应 .tar.gz 的 SHA256
+  OP_SINGBOX_REPO=<owner/repo>  仓库位置覆盖（默认 bydeng/op-singbox）
+
+支持: OpenWrt/ImmortalWrt 25.x；uname -m = x86_64 或 aarch64。
+必须以 root 在目标路由器本地运行。推荐先保存脚本再运行：
+  wget -O /tmp/op-singbox-install.sh https://raw.githubusercontent.com/bydeng/op-singbox/main/install.sh
+  sh /tmp/op-singbox-install.sh
+EOF
+}
+
+fetch_file() {
+	# fetch_file <url> <destination>
+	local url="$1" dest="$2"
+	rm -f "$dest"
+	if command -v uclient-fetch >/dev/null 2>&1; then
+		uclient-fetch -q -T 30 -O "$dest" "$url"
+	elif command -v curl >/dev/null 2>&1; then
+		curl -fsSL --connect-timeout 30 --max-time 300 -o "$dest" "$url"
+	elif command -v wget >/dev/null 2>&1; then
+		wget -q -T 30 -O "$dest" "$url"
+	else
+		warn "未找到下载工具（uclient-fetch/curl/wget）"
+		return 1
+	fi
+	[ -s "$dest" ]
+}
+
+parse_args() {
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			full|yacd)
+				[ -z "$MODE" ] || die "模式重复指定"
+				MODE="$1"; shift ;;
+			--mode)
+				[ $# -ge 2 ] || die "--mode 缺少参数"
+				[ -z "$MODE" ] || die "模式重复指定"
+				MODE="$2"; shift 2 ;;
+			--mode=*)
+				[ -z "$MODE" ] || die "模式重复指定"
+				MODE="${1#*=}"; shift ;;
+			--version)
+				[ $# -ge 2 ] || die "--version 缺少参数"
+				SINGBOX_VERSION="$2"; shift 2 ;;
+			--version=*)
+				SINGBOX_VERSION="${1#*=}"; shift ;;
+			--config)
+				[ $# -ge 2 ] || die "--config 缺少参数"
+				CONFIG_PACKAGE="$2"; shift 2 ;;
+			--config=*)
+				CONFIG_PACKAGE="${1#*=}"; shift ;;
+			-h|--help)
+				usage; exit 0 ;;
+			*)
+				warn "未知参数：$1"; usage; exit 2 ;;
+		esac
+	done
+	[ -n "$MODE" ] || [ "${OP_SINGBOX_HELP:-0}" = 0 ] || { usage; exit 0; }
+	if [ -n "$MODE" ] && [ "$MODE" != "full" ] && [ "$MODE" != "yacd" ]; then
+		die "未知模式：$MODE（仅支持 full 或 yacd）"
+	fi
+	SINGBOX_VERSION="${SINGBOX_VERSION#v}"
+}
+
+bootstrap_if_needed() {
+	[ -f "$ASSET_DIR/init/sing-box.init" ] && return 0
+	[ "${OP_SINGBOX_BOOTSTRAPPED:-0}" = "1" ] && die "安装资源缺失：$ASSET_DIR"
+	command -v tar >/dev/null 2>&1 || die "缺少 tar"
+	local tmp="/tmp/op-singbox-bootstrap.$$"
+	rm -rf "$tmp"
+	mkdir -p "$tmp" || die "无法创建临时目录"
+	say "未检测到本地资源，从 GitHub 下载 ${REPO_SLUG}（${REPO_BRANCH}）"
+	if ! fetch_file "$REPO_URL_ARCHIVE" "$tmp/repo.tar.gz"; then
+		rm -rf "$tmp"
+		die "下载 op-singbox 资源失败，请检查网络或改用 git clone"
+	fi
+	if ! tar -xzf "$tmp/repo.tar.gz" -C "$tmp"; then
+		rm -rf "$tmp"
+		die "解压 op-singbox 资源失败"
+	fi
+	local top
+	top=$(tar -tzf "$tmp/repo.tar.gz" | head -n 1 | cut -d/ -f1)
+	[ -n "$top" ] && [ -f "$tmp/$top/install.sh" ] || { rm -rf "$tmp"; die "资源包结构异常"; }
+	OP_SINGBOX_BOOTSTRAPPED=1 OP_SINGBOX_REPO="$REPO_SLUG" OP_SINGBOX_BRANCH="$REPO_BRANCH" \
+		sh "$tmp/$top/install.sh" "$@"
+	local rc=$?
+	rm -rf "$tmp"
+	exit "$rc"
+}
+
+cleanup() {
+	local rc=$?
+	trap - EXIT INT TERM HUP
+	if [ "$rc" -ne 0 ] && [ "$ROLLBACK_ARMED" = 1 ] && [ -n "$BACKUP_DIR" ] && [ -f "$BACKUP_DIR/manifest" ]; then
+		ROLLBACK_ARMED=0
+		warn "安装失败，正在从 $BACKUP_DIR 回滚..."
+		rollback_snapshot || warn "自动回滚存在错误，请检查 $BACKUP_DIR"
+	fi
+	[ -n "$WORK_DIR" ] && rm -rf "$WORK_DIR"
+	exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+choose_mode() {
+	if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
+		die "非交互环境请指定 full 或 yacd，例如：sh install.sh full"
+	fi
+	printf '\n===== op-singbox =====\n'
+	printf '  1) 全量安装 / 更新 sing-box + 配置结构 + LuCI + Yacd 图标\n'
+	printf '  2) 仅注入 / 恢复 Yacd 策略组图标（不动 sing-box 配置和进程）\n'
+	printf '  0) 退出\n'
+	printf '请选择 [0-2]: '
+	local choice=""
+	if [ -r /dev/tty ]; then read -r choice < /dev/tty || true; else read -r choice || true; fi
+	case "$choice" in
+		1) MODE=full ;;
+		2) MODE=yacd ;;
+		0|"") exit 0 ;;
+		*) die "无效选择：$choice" ;;
+	esac
+}
+
+require_root() {
+	[ "$(id -u 2>/dev/null || echo 1)" = "0" ] || die "必须用 root 在目标 OpenWrt 设备本地运行"
+}
+
+check_platform() {
+	[ -r /etc/openwrt_release ] || die "未找到 /etc/openwrt_release，仅支持 OpenWrt/ImmortalWrt 25.x"
+	# shellcheck disable=SC1091
+	. /etc/openwrt_release
+	local rel="${DISTRIB_RELEASE:-}"
+	case "$rel" in
+		25.*) ;;
+		*) die "仅支持 OpenWrt 25.x，当前：${DISTRIB_DESCRIPTION:-${rel:-未知}}" ;;
+	esac
+	local m
+	m=$(uname -m 2>/dev/null || echo unknown)
+	case "$m" in
+		x86_64|amd64) ARCH="amd64" ;;
+		aarch64|arm64) ARCH="arm64" ;;
+		*) die "不支持的 CPU 架构：$m（仅支持 x86_64 和 aarch64）" ;;
+	esac
+	say "系统：${DISTRIB_DESCRIPTION:-OpenWrt $rel}；架构：$m → reF1nd linux-${ARCH}-musl"
+}
+
+check_space() {
+	local need_kb="$1" free_kb
+	free_kb=$(df -Pk /root 2>/dev/null | awk 'NR==2 {print $4}' || true)
+	case "$free_kb" in
+		''|*[!0-9]*) warn "无法读取 /root 可用空间"; return 0 ;;
+	esac
+	if [ "$free_kb" -lt "$need_kb" ]; then
+		die "/root 可用空间 ${free_kb}KB 不足，需要至少 ${need_kb}KB"
+	fi
+	say "/root 可用空间：${free_kb}KB"
+}
+
+check_route() {
+	if ip route show default 2>/dev/null | grep -q '^default'; then
+		return 0
+	fi
+	warn "当前没有默认路由；下载可能失败（已有本地缓存或离线模式除外）"
+}
+
+init_backup() {
+	local ts
+	ts=$(date +%Y%m%d-%H%M%S)
+	BACKUP_DIR="$BACKUP_ROOT/${ts}-$$"
+	rm -rf "$BACKUP_DIR"
+	mkdir -p "$BACKUP_DIR/files" || die "无法创建备份目录"
+	chmod 0700 "$BACKUP_ROOT" "$BACKUP_DIR" "$BACKUP_DIR/files"
+	: > "$BACKUP_DIR/manifest"
+}
+
+snapshot_path() {
+	# snapshot_path <absolute path> <backup basename>
+	local src="$1" name="$2"
+	if [ -e "$src" ] || [ -L "$src" ]; then
+		cp -a "$src" "$BACKUP_DIR/files/$name" || die "备份失败：$src"
+		printf 'present|%s|%s\n' "$src" "$name" >> "$BACKUP_DIR/manifest"
+	else
+		printf 'absent|%s|\n' "$src" >> "$BACKUP_DIR/manifest"
+	fi
+}
+
+rollback_snapshot() {
+	set +e
+	local kind src name
+	[ -x "$SB_INIT" ] && "$SB_INIT" stop >/dev/null 2>&1
+	if command -v pidof >/dev/null 2>&1 && pidof sing-box >/dev/null 2>&1; then
+		local pids
+		pids=$(pidof sing-box)
+		# Only stop processes during rollback of the service we just installed.
+		kill $pids >/dev/null 2>&1
+		sleep 1
+	fi
+	while IFS='|' read -r kind src name; do
+		[ -n "$src" ] || continue
+		if [ "$kind" = "present" ] && [ -n "$name" ] && [ -e "$BACKUP_DIR/files/$name" ]; then
+			rm -rf "$src"
+			cp -a "$BACKUP_DIR/files/$name" "$src" || warn "恢复失败：$src"
+		elif [ "$kind" = "absent" ]; then
+			rm -rf "$src"
+		fi
+	done < "$BACKUP_DIR/manifest"
+	if [ -f "$BACKUP_DIR/state.env" ]; then
+		# shellcheck disable=SC1091
+		. "$BACKUP_DIR/state.env"
+		if [ "${HONK_PRESENT:-0}" = 1 ] && [ -x /etc/init.d/honk ]; then
+			if [ "${HONK_WAS_ENABLED:-0}" = 1 ]; then /etc/init.d/honk enable >/dev/null 2>&1; else /etc/init.d/honk disable >/dev/null 2>&1; fi
+			if [ "${HONK_WAS_RUNNING:-0}" = 1 ]; then /etc/init.d/honk start >/dev/null 2>&1; fi
+		fi
+		if [ "${WAS_RUNNING:-0}" = 1 ] && [ -x "$SB_INIT" ]; then
+			"$SB_INIT" start >/dev/null 2>&1
+		fi
+	fi
+	return 0
+}
+
+ensure_dependencies() {
+	command -v apk >/dev/null 2>&1 || die "未找到 apk（需要 OpenWrt 25.x 的 apk 包管理器）"
+	local missing="" pkg
+	for pkg in kmod-tun bash ca-bundle uclient-fetch luci-base rpcd uhttpd rpcd-mod-file; do
+		if ! apk info -e "$pkg" >/dev/null 2>&1; then
+			missing="$missing $pkg"
+		fi
+	done
+	if [ -n "$missing" ]; then
+		say "安装缺失依赖：$missing"
+		# Intentionally word-split the package list.
+		# shellcheck disable=SC2086
+		apk add $missing || die "apk 安装依赖失败，请检查 OpenWrt 软件源/网络"
+	else
+		say "依赖包已齐备"
+	fi
+	command -v uclient-fetch >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || command -v curl >/dev/null 2>&1 || die "没有可用的下载工具"
+}
+
+checksum_for_version() {
+	case "$SINGBOX_VERSION:$ARCH" in
+		1.14.6-reF1nd:arm64) echo "adb2bba70b9aed6050d4bb3c4f3852c65e551c81f225af1a58f88b180b366fda" ;;
+		1.14.6-reF1nd:amd64) echo "ce4c39d48ae7780dab57891847e2a07f6a19d369fc35867f48d172c7755f08d8" ;;
+		*)
+			if [ -n "${SINGBOX_SHA256:-}" ]; then
+				echo "$SINGBOX_SHA256"
+			else
+				warn "非默认版本 $SINGBOX_VERSION 没有内置校验和，请设置 SINGBOX_SHA256=<sha256>"
+				echo ""
+			fi ;;
+	esac
+}
+
+download_binary() {
+	local archive_name="sing-box-${SINGBOX_VERSION}-linux-${ARCH}-musl.tar.gz"
+	local url="https://github.com/${RELEASE_REPO}/releases/download/v${SINGBOX_VERSION}/${archive_name}"
+	local archive="$WORK_DIR/$archive_name" expected actual
+	expected=$(checksum_for_version)
+	[ -n "$expected" ] || die "缺少 ${SINGBOX_VERSION} 的 SHA256，未下载"
+	say "下载 sing-box ${SINGBOX_VERSION}（${ARCH} musl）"
+	if ! fetch_file "$url" "$archive"; then
+		local mirror_prefix="${OP_SINGBOX_MIRROR-https://gh-proxy.com/}"
+		[ -n "$mirror_prefix" ] || die "sing-box 下载失败：$url"
+		case "$mirror_prefix" in
+			*/) ;;
+			*) mirror_prefix="${mirror_prefix}/" ;;
+		esac
+		warn "GitHub 直连下载失败，尝试镜像：${mirror_prefix}"
+		fetch_file "${mirror_prefix}${url}" "$archive" || die "sing-box 下载失败（直连与镜像均失败）：$url"
+	fi
+	actual=$(sha256sum "$archive" | awk '{print $1}')
+	[ "$actual" = "$expected" ] || die "SHA256 校验失败：期望 $expected，实际 $actual"
+	say "SHA256 校验通过：$actual"
+	local list="$WORK_DIR/archive.list"
+	tar -tzf "$archive" > "$list" || die "无法读取二进制归档"
+	if grep -Eq '(^/|(^|/)\.\.($|/))' "$list"; then die "归档包含不安全路径"; fi
+	mkdir -p "$WORK_DIR/new-binary"
+	tar -xzf "$archive" -C "$WORK_DIR/new-binary" || die "解压二进制归档失败"
+	local extracted_bin
+	extracted_bin=$(find "$WORK_DIR/new-binary" -type f -name sing-box | head -n 1 || true)
+	[ -n "$extracted_bin" ] && [ -f "$extracted_bin" ] || die "归档中没有 sing-box 可执行文件"
+	if [ "$extracted_bin" != "$WORK_DIR/new-binary/sing-box" ]; then
+		cp "$extracted_bin" "$WORK_DIR/new-binary/sing-box" || die "准备 sing-box 可执行文件失败"
+	fi
+	chmod 0755 "$WORK_DIR/new-binary/sing-box"
+	if ! "$WORK_DIR/new-binary/sing-box" version 2>/dev/null | grep -Fq "sing-box version ${SINGBOX_VERSION}"; then
+		die "解压后的二进制版本不匹配或无法运行"
+	fi
+}
+
+install_file() {
+	# install_file <source> <destination> <mode>
+	local src="$1" dest="$2" mode="$3" tmp
+	mkdir -p "$(dirname "$dest")" || die "无法创建目录：$(dirname "$dest")"
+	tmp="${dest}.op-singbox.$$"
+	cp "$src" "$tmp" || die "写入失败：$dest"
+	chmod "$mode" "$tmp" || die "设置权限失败：$dest"
+	mv -f "$tmp" "$dest" || die "替换失败：$dest"
+}
+
+import_config_package() {
+	local src="$1" tmp="$WORK_DIR/import-config"
+	mkdir -p "$tmp"
+	if [ -d "$src" ]; then
+		cp -a "$src/." "$tmp/" || die "复制配置目录失败：$src"
+	elif [ -f "$src" ]; then
+		local list="$WORK_DIR/config-archive.list"
+		tar -tzf "$src" > "$list" || die "无法读取配置包：$src"
+		if grep -Eq '(^/|(^|/)\.\.($|/))' "$list"; then die "配置包包含不安全路径"; fi
+		tar -xzf "$src" -C "$tmp" || die "解压配置包失败：$src"
+	else
+		die "配置包不存在：$src"
+	fi
+	if [ -f "$tmp/singbox/config.json" ] && [ ! -f "$tmp/config.json" ]; then
+		tmp="$tmp/singbox"
+	fi
+	[ -f "$tmp/config.json" ] || die "配置包内未找到 config.json"
+	mkdir -p "$SINGBOX_DIR"
+	cp -a "$tmp/." "$SINGBOX_DIR/" || die "导入私有配置失败"
+	say "已导入私有配置包：$src"
+}
+
+prepare_singbox_dir() {
+	mkdir -p "$SINGBOX_DIR" || die "无法创建 $SINGBOX_DIR"
+	if [ -n "$CONFIG_PACKAGE" ]; then
+		import_config_package "$CONFIG_PACKAGE"
+		CONFIG_DEPLOYED=1
+	elif [ -f "$SINGBOX_DIR/config.json" ]; then
+		say "检测到现有配置，复用并保留：$SINGBOX_DIR/config.json"
+		CONFIG_DEPLOYED=1
+	else
+		say "未检测到私有配置；只安装脱敏模板和面板，不会用占位配置启动 sing-box"
+		CONFIG_DEPLOYED=0
+	fi
+
+	# Base static UIs are only installed when absent. Existing (possibly newer
+	# upstream-updated) Yacd/dashboard installations are never overwritten.
+	if [ ! -d "$SINGBOX_DIR/ui" ]; then
+		[ -d "$ASSET_DIR/ui-base" ] || die "缺少 Yacd 基础资源"
+		cp -a "$ASSET_DIR/ui-base" "$SINGBOX_DIR/ui" || die "安装 Yacd 基础资源失败"
+	fi
+	if [ ! -d "$SINGBOX_DIR/dashboard" ]; then
+		[ -d "$ASSET_DIR/dashboard-base" ] || die "缺少 dashboard 基础资源"
+		cp -a "$ASSET_DIR/dashboard-base" "$SINGBOX_DIR/dashboard" || die "安装 dashboard 基础资源失败"
+	fi
+	if [ ! -f "$SINGBOX_DIR/schema.json" ] && [ -f "$ASSET_DIR/schema.json" ]; then
+		cp "$ASSET_DIR/schema.json" "$SINGBOX_DIR/schema.json" || die "安装 schema.json 失败"
+	fi
+	cp "$SCRIPT_DIR/config/config.example.json" "$SINGBOX_DIR/config.example.json" || die "安装脱敏配置模板失败"
+	chmod 0600 "$SINGBOX_DIR/config.example.json"
+	if [ "$CONFIG_DEPLOYED" = 0 ]; then
+		[ ! -f "$SINGBOX_DIR/config.json" ] || CONFIG_DEPLOYED=1
+	fi
+}
+
+prepare_workdir() {
+	WORK_DIR="/root/.op-singbox.$$"
+	rm -rf "$WORK_DIR"
+	mkdir -p "$WORK_DIR" || die "无法创建临时工作目录"
+	chmod 0700 "$WORK_DIR"
+}
+
+stop_old_service_if_running() {
+	if [ "$WAS_RUNNING" = 1 ] && [ -x "$SB_INIT" ]; then
+		say "停止正在运行的旧 sing-box 服务..."
+		"$SB_INIT" stop >/dev/null 2>&1 || true
+		local n=0
+		while pidof sing-box >/dev/null 2>&1 && [ "$n" -lt 15 ]; do
+			sleep 1
+			n=$((n + 1))
+		done
+		if pidof sing-box >/dev/null 2>&1; then
+			warn "旧 sing-box 在 15 秒内没有退出，将终止其 PID"
+			kill $(pidof sing-box) >/dev/null 2>&1 || true
+			sleep 1
+		fi
+	fi
+}
+
+disable_honk_if_present() {
+	local h_init="/etc/init.d/honk"
+	[ -x "$h_init" ] || return 0
+	HONK_TOUCHED=1
+	HONK_PRESENT=1
+	if pidof honk-core >/dev/null 2>&1; then HONK_WAS_RUNNING=1; else HONK_WAS_RUNNING=0; fi
+	if "$h_init" enabled >/dev/null 2>&1; then HONK_WAS_ENABLED=1; else HONK_WAS_ENABLED=0; fi
+	printf 'HONK_PRESENT=%s\nHONK_WAS_RUNNING=%s\nHONK_WAS_ENABLED=%s\n' "$HONK_PRESENT" "$HONK_WAS_RUNNING" "$HONK_WAS_ENABLED" >> "$BACKUP_DIR/state.env"
+	say "检测到 honk：停止并禁用（备份与配置保留）"
+	"$h_init" stop >/dev/null 2>&1 || true
+	local n=0
+	while pidof honk-core >/dev/null 2>&1 && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
+	if command -v uci >/dev/null 2>&1 && uci -q get honk.config >/dev/null 2>&1; then
+		uci -q set honk.config.enabled='0' || true
+		uci -q commit honk || true
+	fi
+	"$h_init" disable >/dev/null 2>&1 || true
+}
+
+strip_old_style() {
+	awk '
+	BEGIN { open_tag="<style id=\"sing-box-policy-icons\">"; close_tag="</style>"; olen=length(open_tag); clen=length(close_tag); skip=0 }
+	{
+		if (skip) {
+			p=index($0, close_tag)
+			if (p == 0) next
+			s=substr($0, p + clen); skip=0
+			if (length(s) == 0) next
+		} else {
+			s=$0
+		}
+		out=""; matched=0
+		while (length(s) > 0) {
+			p=index(s, open_tag)
+			if (p == 0) { out=out s; break }
+			matched=1; out=out substr(s, 1, p - 1); s=substr(s, p + olen)
+			p=index(s, close_tag)
+			if (p == 0) { skip=1; break }
+			s=substr(s, p + clen)
+		}
+		if (matched) {
+			if (out ~ /[^ \t\r]/) print out
+		} else {
+			print out
+		}
+	}' "$1"
+}
+
+insert_style() {
+	# insert_style <css-file> <index-file> > result
+	awk -v cssfile="$1" '
+	FNR==NR { style = style $0 "\n"; next }
+	{
+		p=index($0, "</head>")
+		if (!done && p > 0) {
+			prefix=substr($0, 1, p - 1)
+			if (prefix ~ /[^ \t\r]/) printf "%s", prefix
+			printf "%s\n", "<style id=\"sing-box-policy-icons\">"
+			printf "%s", style
+			printf "%s\n", "</style>"
+			print substr($0, p)
+			done=1
+		} else print
+	}' "$1" "$2"
+}
+
+inject_yacd() {
+	local yacd="$SINGBOX_DIR/ui" css="$ASSET_DIR/yacd/policy-icons.css" icons="$ASSET_DIR/yacd/policy-icons"
+	[ -f "$yacd/index.html" ] || die "未找到 $yacd/index.html，无法注入 Yacd 图标"
+	[ -f "$css" ] || die "缺少图标样式：$css"
+	[ -d "$icons" ] || die "缺少图标目录：$icons"
+	# The selectors intentionally rely on these stable class-name prefixes.
+	local js found_header=0 found_name=0
+	for js in "$yacd"/assets/*.js; do
+		[ -f "$js" ] || continue
+		grep -q '_cardHeader_' "$js" && found_header=1
+		grep -q '_name_' "$js" && found_name=1
+	done
+	[ "$found_header" = 1 ] && [ "$found_name" = 1 ] || die "当前 Yacd 结构与图标选择器不匹配；已中止，未改动 index.html"
+
+	mkdir -p "$yacd/assets/policy-icons" || die "无法创建图标目录"
+	cp -f "$icons"/*.png "$yacd/assets/policy-icons/" || die "复制图标失败"
+	local cleaned="$WORK_DIR/index.cleaned" new="$WORK_DIR/index.new" md5 newmd5
+	strip_old_style "$yacd/index.html" > "$cleaned" || die "读取/清理旧图标样式失败"
+	grep -q '</head>' "$cleaned" || die "Yacd index.html 缺少 </head>，无法注入"
+	insert_style "$css" "$cleaned" > "$new" || die "生成图标样式失败"
+	[ "$(grep -c 'id="sing-box-policy-icons"' "$new" || true)" = 1 ] || die "图标样式块数量异常"
+	md5=$(md5sum "$new" | awk '{print $1}')
+	if [ -f "$yacd/sw.js" ]; then
+		local swtmp="$WORK_DIR/sw.new"
+		cp "$yacd/sw.js" "$swtmp" || die "无法读取 sw.js"
+		if grep -q '"url":"index.html"' "$swtmp"; then
+			sed 's/"revision":"[0-9a-fA-F]*","url":"index.html"/"revision":"'"$md5"'","url":"index.html"/g' "$swtmp" > "$WORK_DIR/sw.new2" || die "更新 sw.js 失败"
+			mv "$WORK_DIR/sw.new2" "$swtmp"
+			grep -q '"revision":"'"$md5"'","url":"index.html"' "$swtmp" || die "sw.js precache revision 更新失败"
+			cp "$swtmp" "$yacd/.sw.js.op.$$" && chmod 0644 "$yacd/.sw.js.op.$$" && mv -f "$yacd/.sw.js.op.$$" "$yacd/sw.js" || die "写回 sw.js 失败"
+		else
+			warn "sw.js 中未找到 index.html 的 precache 项，跳过 revision 更新"
+		fi
+	fi
+	cp "$new" "$yacd/.index.html.op.$$" || die "写入临时 index.html 失败"
+	chmod 0644 "$yacd/.index.html.op.$$" || die "设置 index.html 权限失败"
+	mv -f "$yacd/.index.html.op.$$" "$yacd/index.html" || die "替换 index.html 失败"
+	[ "$(md5sum "$yacd/index.html" | awk '{print $1}')" = "$md5" ] || die "index.html 写入校验失败"
+	local count=0 icon
+	for icon in "$icons"/*.png; do [ -f "$icon" ] && count=$((count + 1)); done
+	say "Yacd 图标已注入：${count} 个 PNG / $(grep -c 'title="' "$new" || true) 条映射；index md5=$md5"
+}
+
+install_full_files() {
+	# binary first (replacement is atomic via mv)
+	install_file "$WORK_DIR/new-binary/sing-box" "$SB_BIN" 0755
+	install_file "$ASSET_DIR/init/sing-box.init" "$SB_INIT" 0755
+	install_file "$ASSET_DIR/sysctl/99-singbox.conf" "/etc/sysctl.d/99-singbox.conf" 0644
+	install_file "$ASSET_DIR/backup/backup.sh" "/root/singbox_backup/backup.sh" 0755
+	mkdir -p /root/singbox_backup/daily || die "无法创建备份目录"
+	chmod 0700 /root/singbox_backup /root/singbox_backup/daily
+
+	# LuCI management page + constrained backend helper.
+	install_file "$ASSET_DIR/luci/main.js" "$LUCI_BASE/main.js" 0644
+	install_file "$ASSET_DIR/luci/singbox-ctl" "$LUCI_CTL" 0755
+	install_file "$ASSET_DIR/luci/luci-app-singbox.menu.json" "$LUCI_MENU" 0644
+	install_file "$ASSET_DIR/luci/luci-app-singbox.acl.json" "$LUCI_ACL" 0644
+
+	# Add the OpenWrt crontab line only when it is not already present.
+	mkdir -p /etc/crontabs
+	[ -f /etc/crontabs/root ] || : > /etc/crontabs/root
+	if ! grep -Fq '/root/singbox_backup/backup.sh' /etc/crontabs/root; then
+		{
+			printf '\n# op-singbox: sing-box daily backup (keep 30 days)\n'
+			printf '30 3 * * * /root/singbox_backup/backup.sh >> /root/singbox_backup/backup.log 2>&1\n'
+		} >> /etc/crontabs/root || die "写入 crontab 失败"
+	fi
+	chmod 0600 /etc/crontabs/root
+
+	# Apply forwarding settings when available (current source config sets both).
+	if command -v sysctl >/dev/null 2>&1; then
+		sysctl -p /etc/sysctl.d/99-singbox.conf >/dev/null 2>&1 || warn "sysctl 设置应用返回非零（当前内核可能已设置）"
+	fi
+
+	if [ -x /etc/init.d/rpcd ]; then /etc/init.d/rpcd restart >/dev/null 2>&1 || warn "rpcd 重启失败"; fi
+	rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null || true
+	if [ -x /etc/init.d/cron ]; then /etc/init.d/cron restart >/dev/null 2>&1 || warn "cron 重启失败"; fi
+}
+
+wait_for_singbox() {
+	local n=0
+	while ! pidof sing-box >/dev/null 2>&1 && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
+	pidof sing-box >/dev/null 2>&1
+}
+
+do_full() {
+	check_space 180000
+	check_route
+	prepare_workdir
+	init_backup
+	say "备份现有文件到 $BACKUP_DIR"
+	snapshot_path "/etc/singbox" "singbox-etc"
+	snapshot_path "$SB_BIN" "sing-box.bin"
+	snapshot_path "$SB_INIT" "sing-box.init"
+	snapshot_path "/etc/sysctl.d/99-singbox.conf" "99-singbox.conf"
+	snapshot_path "/root/singbox_backup/backup.sh" "backup.sh"
+	snapshot_path "/etc/crontabs/root" "crontab-root"
+	snapshot_path "$LUCI_BASE/main.js" "luci-main.js"
+	snapshot_path "$LUCI_CTL" "singbox-ctl"
+	snapshot_path "$LUCI_MENU" "luci-menu.json"
+	snapshot_path "$LUCI_ACL" "luci-acl.json"
+	if [ -f /etc/config/honk ]; then snapshot_path "/etc/config/honk" "honk.config"; fi
+
+	if [ -x "$SB_INIT" ] && "$SB_INIT" enabled >/dev/null 2>&1; then WAS_ENABLED=1; else WAS_ENABLED=0; fi
+	if pidof sing-box >/dev/null 2>&1; then WAS_RUNNING=1; else WAS_RUNNING=0; fi
+	HONK_PRESENT=0; HONK_WAS_RUNNING=0; HONK_WAS_ENABLED=0
+	printf 'WAS_RUNNING=%s\nWAS_ENABLED=%s\nHONK_PRESENT=0\nHONK_WAS_RUNNING=0\nHONK_WAS_ENABLED=0\n' "$WAS_RUNNING" "$WAS_ENABLED" > "$BACKUP_DIR/state.env"
+
+	ensure_dependencies
+	download_binary
+
+	# Install configuration/static UI into a staging attempt only after all
+	# downloads passed. Existing config/cache is never rewritten.
+	ROLLBACK_ARMED=1
+	if [ -z "$CONFIG_PACKAGE" ] && [ -f "$SINGBOX_DIR/config.json" ]; then
+		"$WORK_DIR/new-binary/sing-box" check -c "$SINGBOX_DIR/config.json" >/dev/null 2>&1 || die "现有配置未通过 sing-box check，已终止，不改动当前服务"
+	fi
+	stop_old_service_if_running
+	disable_honk_if_present
+
+	prepare_singbox_dir
+	install_full_files
+	# Full install always (re)applies the icon style; this is idempotent.
+	if [ -f "$SINGBOX_DIR/ui/index.html" ]; then
+		inject_yacd
+	fi
+
+	if [ "$CONFIG_DEPLOYED" = 1 ]; then
+		"$SB_BIN" check -c "$SINGBOX_DIR/config.json" > "$WORK_DIR/check.log" 2>&1 || { cat "$WORK_DIR/check.log" >&2; die "sing-box check 失败"; }
+		"$SB_INIT" enable || die "启用 sing-box 开机自启失败"
+		"$SB_INIT" start || die "启动 sing-box 服务失败"
+		wait_for_singbox || die "sing-box 启动超时，请检查 logread"
+		sleep 1
+		pidof sing-box >/dev/null 2>&1 || die "sing-box 启动后退出，请检查 logread"
+		say "sing-box 运行中，PID: $(pidof sing-box)"
+	else
+		warn "全量组件已安装，但未部署真实 config.json；sing-box 服务未启用/未启动。"
+		warn "请用 --config <私有配置包> 重新运行全量安装，或手动放置 $SINGBOX_DIR/config.json 后执行：$SB_INIT enable && $SB_INIT start"
+	fi
+	ROLLBACK_ARMED=0
+	say "全量安装完成。备份：$BACKUP_DIR"
+}
+
+do_yacd() {
+	[ -z "$CONFIG_PACKAGE" ] || die "yacd 模式不接受 --config"
+	prepare_workdir
+	init_backup
+	snapshot_path "$SINGBOX_DIR/ui/index.html" "index.html"
+	snapshot_path "$SINGBOX_DIR/ui/sw.js" "sw.js"
+	snapshot_path "$SINGBOX_DIR/ui/assets/policy-icons" "policy-icons"
+	ROLLBACK_ARMED=1
+	inject_yacd
+	ROLLBACK_ARMED=0
+	say "Yacd 图标注入完成；未修改 sing-box 二进制、配置或运行状态。备份：$BACKUP_DIR"
+	say "请刷新/重新打开 Yacd 页面。以后 Yacd 更新只需重新运行：sh install.sh yacd"
+}
+
+# ---------- entry ----------
+parse_args "$@"
+require_root
+check_platform
+bootstrap_if_needed "$@"
+[ -n "$MODE" ] || choose_mode
+case "$MODE" in
+	full) do_full ;;
+	yacd) do_yacd ;;
+	*) die "无效模式：$MODE" ;;
+esac

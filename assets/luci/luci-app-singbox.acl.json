@@ -1,0 +1,27 @@
+{
+	"luci-app-singbox": {
+		"description": "Grant access to the sing-box status, configuration, and log",
+		"read": {
+			"file": {
+				"/etc/singbox": [ "list" ],
+				"/etc/singbox/config.json": [ "read" ],
+				"/usr/libexec/singbox-ctl *": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "list", "read", "exec" ],
+				"log": [ "read" ],
+				"service": [ "list" ]
+			},
+			"uci": [ "network" ]
+		},
+		"write": {
+			"file": {
+				"/etc/singbox/config.json.candidate": [ "write" ]
+			},
+			"ubus": {
+				"file": [ "write", "exec" ],
+				"rc": [ "init" ]
+			}
+		}
+	}
+}
