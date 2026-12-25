@@ -143,7 +143,7 @@ sh install.sh sub-del
 
 ## 游戏平台分流（游戏平台策略组）
 
-原 Steam 单选组已升级为 **游戏平台** 组（仍是 29 个策略组、29 个图标，避免保留重叠的旧入口）。旧的 Steam 策略组、`geosite-steam` / `geosite-steam@cn` 两条旧规则集引用、规则缓存和规则清单条目均已移除，Steam 域名统一由新的游戏分类规则覆盖。它包含 16 个地区手动/自动及“手动选择/自动选择”选项，并额外提供 **直连**；默认选择 **自动选择**，最终出口仍由所选子策略组决定。
+原 Steam 单选组已升级为 **游戏平台** 组（仍是 29 个策略组、29 个图标，避免保留重叠的旧入口）。旧 `Steam` 策略组已移除；但 Steam 专用的 `geosite-steam@cn`（国内 CDN/站点，直连）与 `geosite-steam`（其余 Steam 域名，走 `游戏平台`）两条规则、规则缓存及规则清单条目继续保留。`游戏平台` 包含 16 个地区手动/自动及“手动选择/自动选择”选项，并额外提供 **直连**；默认选择 **自动选择**，最终出口仍由所选子策略组决定。
 
 `GLOBAL` 中的旧 `Steam` 入口同步替换为 `游戏平台`。游戏规则位于 `geosite-private` 之后、AI / Microsoft 等其他功能规则之前，因此 Xbox 等与 Microsoft 重叠的游戏域名会先进入游戏分流。
 
@@ -151,11 +151,13 @@ sh install.sh sub-del
 
 | 顺序 | 规则集 | 去向 | 覆盖与原因 |
 |---:|---|---|---|
-| 1 | `geosite-category-game-platforms-download@cn` | 直连 | 国内可直连下载 CDN：Steam 中国 CDN、Epic 腾讯云 CDN、Xbox/Microsoft 国内下载、育碧中国 CDN、暴雪/网易 CDN 等 |
-| 2 | `geosite-category-games@cn` | 直连 | 各游戏分类中标记为中国大陆直连的条目：Steam 中国相关站点/CDN、Epic 腾讯云 CDN、任天堂中国品牌站点、GOG 国内 CDN、Riot 国内站点、Xbox 国内域名等 |
-| 3 | `geosite-category-games-cn` | 直连 | 国内游戏平台：WeGame、TapTap、4399、哔哩哔哩游戏、米哈游国内站点等 |
-| 4 | `geosite-category-games-!cn` | 游戏平台 | 海外游戏平台/服务：Steam、Epic、任天堂、PlayStation/索尼、Xbox/Bethesda、EA/Origin、Ubisoft、Blizzard/Activision、Riot、Rockstar/2K/Take-Two、GOG、itch.io、Humble Bundle、Wargaming、Nexon、Roblox、HoYoverse 国际站等 |
-| 5 | `geosite-category-game-platforms-download` | 游戏平台 | 非国内下载 CDN；国内 `@cn` 条目已由第 1 条直连，不会到达这里 |
+| 1 | `geosite-steam@cn` | 直连 | Steam 专用的国内 CDN、Steam 中国等域名的显式优先规则 |
+| 2 | `geosite-steam` | 游戏平台 | 非国内 Steam 商店/社区/CDN；由 `游戏平台` 组决定最终出口 |
+| 3 | `geosite-category-game-platforms-download@cn` | 直连 | 国内可直连下载 CDN：Steam 中国 CDN、Epic 腾讯云 CDN、Xbox/Microsoft 国内下载、育碧中国 CDN、暴雪/网易 CDN 等 |
+| 4 | `geosite-category-games@cn` | 直连 | 各游戏分类中标记为中国大陆直连的条目：Steam 中国相关站点/CDN、Epic 腾讯云 CDN、任天堂中国品牌站点、GOG 国内 CDN、Riot 国内站点、Xbox 国内域名等 |
+| 5 | `geosite-category-games-cn` | 直连 | 国内游戏平台：WeGame、TapTap、4399、哔哩哔哩游戏、米哈游国内站点等 |
+| 6 | `geosite-category-games-!cn` | 游戏平台 | 海外游戏平台/服务：Steam、Epic、任天堂、PlayStation/索尼、Xbox/Bethesda、EA/Origin、Ubisoft、Blizzard/Activision、Riot、Rockstar/2K/Take-Two、GOG、itch.io、Humble Bundle、Wargaming、Nexon、Roblox、HoYoverse 国际站等 |
+| 7 | `geosite-category-game-platforms-download` | 游戏平台 | 非国内下载 CDN；国内 `@cn` 条目已由第 3 条直连，不会到达这里 |
 
 判定原则：**只有上游明确标注中国大陆直连的 CDN/站点才强制直连，其余海外平台域名默认走游戏平台代理组**。因此 Steam/Epic 的国内 CDN 下载不会绕代理，海外商店、社区、登录、联机和非中国 CDN 由游戏平台组处理；EA、育碧国际、暴雪国际、PlayStation、任天堂国际等没有 `@cn` CDN 标记的下载仍需代理。上面三个直连规则集同时加入 DNS 直连解析列表，用国内 DNS 返回真实 IP，避免 FakeIP 影响直连下载。
 
