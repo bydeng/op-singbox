@@ -50,22 +50,23 @@ fetch_url_once() {
 	rm -f "$dest"
 	if command -v uclient-fetch >/dev/null 2>&1; then
 		if command -v timeout >/dev/null 2>&1; then
-			timeout 120 uclient-fetch -q -T 60 -O "$dest" "$url"
+			if ! timeout 120 uclient-fetch -q -T 60 -O "$dest" "$url"; then rm -f "$dest"; return 1; fi
 		else
-			uclient-fetch -q -T 60 -O "$dest" "$url"
+			if ! uclient-fetch -q -T 60 -O "$dest" "$url"; then rm -f "$dest"; return 1; fi
 		fi
 	elif command -v curl >/dev/null 2>&1; then
-		curl -fsSL --connect-timeout 30 --max-time 300 -o "$dest" "$url"
+		if ! curl -fsSL --connect-timeout 30 --max-time 300 -o "$dest" "$url"; then rm -f "$dest"; return 1; fi
 	elif command -v wget >/dev/null 2>&1; then
 		if command -v timeout >/dev/null 2>&1; then
-			timeout 120 wget -q -T 60 -O "$dest" "$url"
+			if ! timeout 120 wget -q -T 60 -O "$dest" "$url"; then rm -f "$dest"; return 1; fi
 		else
-			wget -q -T 60 -O "$dest" "$url"
+			if ! wget -q -T 60 -O "$dest" "$url"; then rm -f "$dest"; return 1; fi
 		fi
 	else
 		return 1
 	fi
-	[ -s "$dest" ]
+	if [ ! -s "$dest" ]; then rm -f "$dest"; return 1; fi
+	return 0
 }
 
 github_download_target() {

@@ -125,7 +125,7 @@ sh install.sh sub-del
 
 - 提示 provider 标签，默认依次建议 `sub`、`sub2`、`sub3`…；只允许字母、数字、`.`、`_`、`-`，最长 32 字符
 - 提示订阅 URL（输入会显示以便核对）；支持 http:// 或 https://，不允许空白，URL 不写入脚本日志
-- 写入前先下载订阅到 `/tmp` 做预检：必须成功获取并包含非空 `outbounds` 或 `endpoints` 节点列表；HTTP 500、超时或错误对象会在修改配置前被拒绝
+- 写入前先下载订阅到 root 私有临时目录 `/root/.singbox-install.<pid>/` 做预检（权限 0700，退出清理）：必须成功获取并包含非空 `outbounds` 或 `endpoints` 节点列表；HTTP 500、超时或错误对象会在修改配置前被拒绝
 - 为新 provider 自动创建 `/etc/singbox/<tag>.json` 缓存路径并配置 6 小时更新、健康检查
 - 把新 tag 追加到所有现有 `providers` 策略组的引用列表，不会替换旧 provider
 - 变更前把原配置备份到 `/root/singbox-install-backups/`，写入前用 `sing-box check` 验证候选配置，成功后原子替换

@@ -120,23 +120,24 @@ fetch_file() {
 	rm -f "$dest"
 	if command -v uclient-fetch >/dev/null 2>&1; then
 		if command -v timeout >/dev/null 2>&1; then
-			timeout "$max_time" uclient-fetch -q -T 30 -O "$dest" "$url"
+			if ! timeout "$max_time" uclient-fetch -q -T 30 -O "$dest" "$url"; then rm -f "$dest"; return 1; fi
 		else
-			uclient-fetch -q -T 30 -O "$dest" "$url"
+			if ! uclient-fetch -q -T 30 -O "$dest" "$url"; then rm -f "$dest"; return 1; fi
 		fi
 	elif command -v curl >/dev/null 2>&1; then
-		curl -fsSL --connect-timeout 30 --max-time "$max_time" -o "$dest" "$url"
+		if ! curl -fsSL --connect-timeout 30 --max-time "$max_time" -o "$dest" "$url"; then rm -f "$dest"; return 1; fi
 	elif command -v wget >/dev/null 2>&1; then
 		if command -v timeout >/dev/null 2>&1; then
-			timeout "$max_time" wget -q -T 30 -O "$dest" "$url"
+			if ! timeout "$max_time" wget -q -T 30 -O "$dest" "$url"; then rm -f "$dest"; return 1; fi
 		else
-			wget -q -T 30 -O "$dest" "$url"
+			if ! wget -q -T 30 -O "$dest" "$url"; then rm -f "$dest"; return 1; fi
 		fi
 	else
 		warn "未找到下载工具（uclient-fetch/curl/wget）"
 		return 1
 	fi
-	[ -s "$dest" ]
+	if [ ! -s "$dest" ]; then rm -f "$dest"; return 1; fi
+	return 0
 }
 
 fetch_with_mirror() {
@@ -825,7 +826,7 @@ valid_subscription_url() {
 }
 
 probe_subscription_url() {
-	# Fetch the provider document into /tmp and require a real node list.
+	# Fetch the provider document into the root-only work directory and require a real node list.
 	# A syntactically valid config is not enough: sing-box aborts startup when a
 	# remote provider returns HTTP 500 or an error object instead of nodes.
 	local url="$1" out="${WORK_DIR}/subscription-probe.json"
@@ -1001,7 +1002,7 @@ do_sub_add() {
 		done
 		[ -n "$url" ] || die "未输入有效的订阅 URL，操作已取消"
 	fi
-	say "预检订阅地址：下载节点列表到 /tmp 并验证（终端输入会显示，脚本日志不记录 URL）"
+	say "预检订阅地址：下载节点列表到临时目录并验证（终端输入会显示，脚本日志不记录 URL）"
 	if ! probe_subscription_url "$url"; then
 		rm -f "$WORK_DIR/subscription-probe.json"
 		die "订阅预检失败：地址超时、返回 HTTP 错误或没有有效节点列表；未修改配置"
