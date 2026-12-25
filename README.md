@@ -275,6 +275,7 @@ B=/root/op-singbox-backups/<时间戳-PID>
 - 已实际下载 reF1nd `1.14.6-reF1nd` 的 arm64/amd64 release 资产，压缩包 SHA256 与 GitHub digest 一致；arm64 二进制已运行验证，amd64 解压后的 ELF 头为 x86-64
 - 已在 OpenWrt 25.12.2 aarch64 实机验证现有部署的 LuCI、Yacd 图标注入模式及全量脚本幂等安装
 - 已在 OpenWrt 25.12.2 aarch64 实测 `yacd-update`：更新到 `MetaCubeX/Yacd` 上游 gh-pages 最新构建，新版 Tailwind DOM 中 29 个图标全部生效，`metacubexd` 保留，配置哈希与 sing-box PID 不变；连续运行 hash 稳定
+- 已在 OpenWrt aarch64 实机验证初始配置生成函数：随机 64 位 hex API secret、无占位符、无 providers、31 个 outbounds、`sing-box check` 通过；只含 bootstrap 直连回退的配置可保持运行≥4 秒；模拟订阅导入后 provider 为 `sub`、16 个策略组引用正确且回退标签全部清除
 - x86_64 走同一段 POSIX Shell 逻辑，仅 sing-box 资产名/SHA256/架构检测不同；尚未在真实 x86_64 OpenWrt 设备上做整机实装
 - Debian / Ubuntu 分支已加入 systemd 服务、apt 依赖、systemd 路径卸载/回滚逻辑，并通过 POSIX Shell 语法与仓库自检；当前构建环境没有 Debian/Ubuntu 实机或 systemd 虚拟机，**尚未做真机 full 实装验证**
 
