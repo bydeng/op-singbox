@@ -76,6 +76,11 @@ grep -q 'RULES_UPDATER=' install.sh || fail "rule updater install path missing"
 grep -q '4) 手动更新规则集' install.sh || fail "interactive menu rule-update option missing"
 grep -q 'rules) do_rules_update' install.sh || fail "rules mode dispatch missing"
 
+# Bootstrap downloads must be bounded and prefer the mirror to avoid an
+# indefinite "downloading from GitHub" state on constrained networks.
+grep -q 'timeout "$max_time" uclient-fetch' install.sh || fail "download hard timeout missing"
+grep -q 'fetch_with_mirror "$REPO_URL_ARCHIVE" "$tmp/repo.tar.gz" "singbox-install 源码" 60 1' install.sh || fail "bootstrap mirror-first download missing"
+
 # A private config or cache must never be present.
 for forbidden in config/config.json config/sub.json config/xbsj.json config/cache.db; do
 	[ ! -e "$forbidden" ] || fail "private runtime file must not be in repo: $forbidden"

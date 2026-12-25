@@ -238,7 +238,9 @@ nft list table inet sing-box
 
 默认版本校验和来自 GitHub Release API 的 asset digest。`--version <版本>` / `SINGBOX_VERSION` 可覆盖版本；非默认版本需同时给 `SINGBOX_SHA256=<sha256>`。
 
-如果路由器直连 GitHub Release 较慢或超时，下载器会自动回退到 `https://gh-proxy.com/` 前缀镜像，并在下载后继续用固定的 SHA256 校验完整性。镜像仅作为传输通道，不能绕过校验。可用 `SINGBOX_INSTALL_MIRROR=<前缀>` 覆盖，设为空字符串则禁用镜像回退。
+脚本启动时如果没有本地 `assets/`，会先下载约 13 MB 的源码包。该步骤**优先尝试 `https://gh-proxy.com/` 镜像**，单次最长等待 60 秒；镜像失败或超时才回退 GitHub 直连，并逐步打印“尝试镜像 / 下载完成 / 正在解压”等状态，不再无限停在“从 GitHub 下载”。sing-box 二进制、Yacd 更新等其他下载仍是直连优先、失败后回退镜像，并对单次尝试设置硬超时。
+
+镜像仅作为传输通道，不能绕过校验：sing-box 压缩包继续校验固定 SHA256，规则集更新必须通过临时路径校验，Yacd/源码包仍来自对应 GitHub 上游。可用 `SINGBOX_INSTALL_MIRROR=<前缀>` 覆盖，设为空字符串则禁用镜像回退（旧名 `OP_SINGBOX_MIRROR` 仍兼容）。
 
 ## 更新 Yacd
 

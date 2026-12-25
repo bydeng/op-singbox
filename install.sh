@@ -89,15 +89,23 @@ EOF
 }
 
 fetch_file() {
-	# fetch_file <url> <destination>
-	local url="$1" dest="$2"
+	# fetch_file <url> <destination> [max-seconds]
+	local url="$1" dest="$2" max_time="${3:-300}"
 	rm -f "$dest"
 	if command -v uclient-fetch >/dev/null 2>&1; then
-		uclient-fetch -q -T 30 -O "$dest" "$url"
+		if command -v timeout >/dev/null 2>&1; then
+			timeout "$max_time" uclient-fetch -q -T 30 -O "$dest" "$url"
+		else
+			uclient-fetch -q -T 30 -O "$dest" "$url"
+		fi
 	elif command -v curl >/dev/null 2>&1; then
-		curl -fsSL --connect-timeout 30 --max-time 300 -o "$dest" "$url"
+		curl -fsSL --connect-timeout 30 --max-time "$max_time" -o "$dest" "$url"
 	elif command -v wget >/dev/null 2>&1; then
-		wget -q -T 30 -O "$dest" "$url"
+		if command -v timeout >/dev/null 2>&1; then
+			timeout "$max_time" wget -q -T 30 -O "$dest" "$url"
+		else
+			wget -q -T 30 -O "$dest" "$url"
+		fi
 	else
 		warn "未找到下载工具（uclient-fetch/curl/wget）"
 		return 1
@@ -106,25 +114,34 @@ fetch_file() {
 }
 
 fetch_with_mirror() {
-	# fetch_with_mirror <url> <destination> <label>
-	local url="$1" dest="$2" label="${3:-下载内容}"
-	if fetch_file "$url" "$dest"; then return 0; fi
+	# fetch_with_mirror <url> <destination> [label] [max-seconds] [prefer-mirror:0|1]
+	local url="$1" dest="$2" label="${3:-下载内容}" max_time="${4:-300}" prefer_mirror="${5:-0}"
 	local mirror_prefix
 	if [ "${SINGBOX_INSTALL_MIRROR+x}" = x ]; then
 		mirror_prefix="$SINGBOX_INSTALL_MIRROR"
 	else
 		mirror_prefix="${OP_SINGBOX_MIRROR-https://gh-proxy.com/}"
 	fi
-	[ -n "$mirror_prefix" ] || return 1
-	case "$mirror_prefix" in
-		*/) ;;
-		*) mirror_prefix="${mirror_prefix}/" ;;
-	esac
-	warn "GitHub 直连下载失败，尝试镜像：${mirror_prefix}"
-	fetch_file "${mirror_prefix}${url}" "$dest" || {
-		warn "${label}下载失败（直连与镜像均失败）"
-		return 1
-	}
+	if [ -n "$mirror_prefix" ]; then
+		case "$mirror_prefix" in
+			*/) ;;
+			*) mirror_prefix="${mirror_prefix}/" ;;
+		esac
+	fi
+	local mirror_tried=0
+	if [ "$prefer_mirror" = 1 ] && [ -n "$mirror_prefix" ]; then
+		say "尝试通过 GitHub 镜像下载（单次最长 ${max_time}s）..."
+		if fetch_file "${mirror_prefix}${url}" "$dest" "$max_time"; then return 0; fi
+		mirror_tried=1
+		warn "镜像下载失败或超时，回退 GitHub 直连（单次最长 ${max_time}s）..."
+	fi
+	if fetch_file "$url" "$dest" "$max_time"; then return 0; fi
+	if [ "$mirror_tried" = 0 ] && [ -n "$mirror_prefix" ]; then
+		warn "GitHub 直连下载失败或超时，尝试镜像：${mirror_prefix}"
+		if fetch_file "${mirror_prefix}${url}" "$dest" "$max_time"; then return 0; fi
+	fi
+	warn "${label}下载失败（直连与镜像均失败）"
+	return 1
 }
 
 parse_args() {
@@ -172,11 +189,12 @@ bootstrap_if_needed() {
 	local tmp="/tmp/singbox-install-bootstrap.$$"
 	rm -rf "$tmp"
 	mkdir -p "$tmp" || die "无法创建临时目录"
-	say "未检测到本地资源，从 GitHub 下载 ${REPO_SLUG}（${REPO_BRANCH}）"
-	if ! fetch_with_mirror "$REPO_URL_ARCHIVE" "$tmp/repo.tar.gz" "singbox-install 源码"; then
+	say "未检测到本地资源，下载 ${REPO_SLUG}（${REPO_BRANCH}）源码包（约 13 MB）"
+	if ! fetch_with_mirror "$REPO_URL_ARCHIVE" "$tmp/repo.tar.gz" "singbox-install 源码" 60 1; then
 		rm -rf "$tmp"
 		die "下载 singbox-install 资源失败，请检查网络或改用 git clone"
 	fi
+	say "资源包下载完成，正在解压..."
 	if ! tar -xzf "$tmp/repo.tar.gz" -C "$tmp"; then
 		rm -rf "$tmp"
 		die "解压 singbox-install 资源失败"
@@ -184,6 +202,7 @@ bootstrap_if_needed() {
 	local top
 	top=$(tar -tzf "$tmp/repo.tar.gz" | head -n 1 | cut -d/ -f1)
 	[ -n "$top" ] && [ -f "$tmp/$top/install.sh" ] || { rm -rf "$tmp"; die "资源包结构异常"; }
+	say "资源准备完成，启动安装/更新流程..."
 	SINGBOX_INSTALL_BOOTSTRAPPED=1 SINGBOX_INSTALL_REPO="$REPO_SLUG" SINGBOX_INSTALL_BRANCH="$REPO_BRANCH" \
 		sh "$tmp/$top/install.sh" "$@"
 	local rc=$?
