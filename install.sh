@@ -11,6 +11,8 @@ RELEASE_REPO="reF1nd/sing-box-releases"
 YACD_REPO="${OP_YACD_REPO:-MetaCubeX/Yacd}"
 YACD_REF="${OP_YACD_REF:-gh-pages}"
 YACD_URL_ARCHIVE="https://codeload.github.com/${YACD_REPO}/tar.gz/refs/heads/${YACD_REF}"
+PLATFORM=""
+DISTRO_NAME=""
 
 SINGBOX_DIR="/etc/singbox"
 SB_BIN="/usr/local/bin/sing-box"
@@ -40,7 +42,7 @@ die()  { printf '\033[1;31m[op-singbox] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
 	cat <<'EOF'
-op-singbox - 通用 OpenWrt 25.x sing-box (reF1nd) 一键安装器
+op-singbox - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键安装器
 
 用法:
   sh install.sh                 交互式选择模式
@@ -65,7 +67,8 @@ op-singbox - 通用 OpenWrt 25.x sing-box (reF1nd) 一键安装器
   OP_YACD_REPO=<owner/repo>     Yacd 上游（默认 MetaCubeX/Yacd）
   OP_YACD_REF=<分支/标签>       Yacd 上游构建（默认 gh-pages）
 
-支持: OpenWrt/ImmortalWrt 25.x；uname -m = x86_64 或 aarch64。
+支持: OpenWrt/ImmortalWrt 25.x、Debian、Ubuntu；uname -m = x86_64 或 aarch64。
+      OpenWrt 使用 procd + LuCI；Debian/Ubuntu 使用 systemd + Yacd（无原生 LuCI）。
 必须以 root 在目标路由器本地运行。推荐先保存脚本再运行：
   wget -O /tmp/op-singbox-install.sh https://raw.githubusercontent.com/bydeng/op-singbox/main/install.sh
   sh /tmp/op-singbox-install.sh
@@ -208,18 +211,34 @@ choose_mode() {
 }
 
 require_root() {
-	[ "$(id -u 2>/dev/null || echo 1)" = "0" ] || die "必须用 root 在目标 OpenWrt 设备本地运行"
+	[ "$(id -u 2>/dev/null || echo 1)" = "0" ] || die "必须用 root 在目标设备本地运行"
 }
 
 check_platform() {
-	[ -r /etc/openwrt_release ] || die "未找到 /etc/openwrt_release，仅支持 OpenWrt/ImmortalWrt 25.x"
-	# shellcheck disable=SC1091
-	. /etc/openwrt_release
-	local rel="${DISTRIB_RELEASE:-}"
-	case "$rel" in
-		25.*) ;;
-		*) die "仅支持 OpenWrt 25.x，当前：${DISTRIB_DESCRIPTION:-${rel:-未知}}" ;;
-	esac
+	if [ -r /etc/openwrt_release ]; then
+		# shellcheck disable=SC1091
+		. /etc/openwrt_release
+		local rel="${DISTRIB_RELEASE:-}"
+		case "$rel" in
+			25.*) ;;
+			*) die "OpenWrt 仅支持 25.x，当前：${DISTRIB_DESCRIPTION:-${rel:-未知}}" ;;
+		esac
+		PLATFORM="openwrt"
+		DISTRO_NAME="${DISTRIB_DESCRIPTION:-OpenWrt $rel}"
+	elif [ -r /etc/os-release ]; then
+		# shellcheck disable=SC1091
+		. /etc/os-release
+		case "${ID:-}" in
+			debian|ubuntu)
+				PLATFORM="debian"
+				DISTRO_NAME="${PRETTY_NAME:-${NAME:-$ID}}"
+				command -v apt-get >/dev/null 2>&1 || die "检测到 Debian/Ubuntu 但未找到 apt-get"
+				;;
+			*) die "不支持的 Linux 发行版：${PRETTY_NAME:-${ID:-未知}}（支持 OpenWrt 25.x、Debian、Ubuntu）" ;;
+		esac
+	else
+		die "无法识别系统：需要 OpenWrt 25.x、Debian 或 Ubuntu"
+	fi
 	local m
 	m=$(uname -m 2>/dev/null || echo unknown)
 	case "$m" in
@@ -227,7 +246,7 @@ check_platform() {
 		aarch64|arm64) ARCH="arm64" ;;
 		*) die "不支持的 CPU 架构：$m（仅支持 x86_64 和 aarch64）" ;;
 	esac
-	say "系统：${DISTRIB_DESCRIPTION:-OpenWrt $rel}；架构：$m → reF1nd linux-${ARCH}-musl"
+	say "系统：${DISTRO_NAME}（${PLATFORM}）；架构：$m → reF1nd linux-${ARCH}-musl"
 }
 
 check_space() {
@@ -277,7 +296,11 @@ rollback_snapshot() {
 	# service before restoring the old binary. Yacd-only snapshots never touch
 	# sing-box, so a failed UI update must keep the live service untouched.
 	if [ -f "$BACKUP_DIR/state.env" ]; then
-		[ -x "$SB_INIT" ] && "$SB_INIT" stop >/dev/null 2>&1
+		if [ "$PLATFORM" = "openwrt" ] && [ -x "$SB_INIT" ]; then
+			"$SB_INIT" stop >/dev/null 2>&1
+		elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+			systemctl stop sing-box.service >/dev/null 2>&1
+		fi
 		if command -v pidof >/dev/null 2>&1 && pidof sing-box >/dev/null 2>&1; then
 			local pids
 			pids=$(pidof sing-box)
@@ -295,17 +318,25 @@ rollback_snapshot() {
 			rm -rf "$src"
 		fi
 	done < "$BACKUP_DIR/manifest"
+	if [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+		systemctl daemon-reload >/dev/null 2>&1
+	fi
 	if [ -f "$BACKUP_DIR/state.env" ]; then
 		# shellcheck disable=SC1091
 		. "$BACKUP_DIR/state.env"
-		if [ "${WAS_RUNNING:-0}" = 1 ] && [ -x "$SB_INIT" ]; then
-			"$SB_INIT" start >/dev/null 2>&1
+		if [ "${WAS_RUNNING:-0}" = 1 ]; then
+			if [ "$PLATFORM" = "openwrt" ] && [ -x "$SB_INIT" ]; then
+				"$SB_INIT" start >/dev/null 2>&1
+			elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+				systemctl daemon-reload >/dev/null 2>&1
+				systemctl start sing-box.service >/dev/null 2>&1
+			fi
 		fi
 	fi
 	return 0
 }
 
-ensure_dependencies() {
+ensure_dependencies_openwrt() {
 	command -v apk >/dev/null 2>&1 || die "未找到 apk（需要 OpenWrt 25.x 的 apk 包管理器）"
 	local missing="" pkg
 	for pkg in kmod-tun bash ca-bundle uclient-fetch luci-base rpcd uhttpd rpcd-mod-file; do
@@ -322,6 +353,42 @@ ensure_dependencies() {
 		say "依赖包已齐备"
 	fi
 	command -v uclient-fetch >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || command -v curl >/dev/null 2>&1 || die "没有可用的下载工具"
+}
+
+ensure_dependencies_debian() {
+	command -v apt-get >/dev/null 2>&1 || die "未找到 apt-get"
+	local missing="" pkg status
+	for pkg in bash ca-certificates curl iproute2 nftables kmod procps cron tar gzip coreutils; do
+		status=$(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null || true)
+		case "$status" in
+			*"install ok installed"*) ;;
+			*) missing="$missing $pkg" ;;
+		esac
+	done
+	if [ -n "$missing" ]; then
+		say "安装缺失依赖（apt）：$missing"
+		DEBIAN_FRONTEND=noninteractive apt-get update -qq || die "apt-get update 失败"
+		# Intentionally word-split the package list.
+		# shellcheck disable=SC2086
+		DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $missing || die "apt-get 安装依赖失败"
+	else
+		say "依赖包已齐备"
+	fi
+	if [ ! -c /dev/net/tun ]; then
+		if command -v modprobe >/dev/null 2>&1; then
+			modprobe tun >/dev/null 2>&1 || warn "modprobe tun 失败，请确认内核提供 TUN"
+		fi
+	fi
+	command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || die "没有可用的下载工具"
+	command -v awk >/dev/null 2>&1 || die "未找到 awk（Debian/Ubuntu 通常由 mawk 或 gawk 提供）"
+}
+
+ensure_dependencies() {
+	case "$PLATFORM" in
+		openwrt) ensure_dependencies_openwrt ;;
+		debian) ensure_dependencies_debian ;;
+		*) die "未知平台：$PLATFORM" ;;
+	esac
 }
 
 checksum_for_version() {
@@ -439,9 +506,13 @@ prepare_workdir() {
 }
 
 stop_old_service_if_running() {
-	if [ "$WAS_RUNNING" = 1 ] && [ -x "$SB_INIT" ]; then
+	if [ "$WAS_RUNNING" = 1 ]; then
 		say "停止正在运行的旧 sing-box 服务..."
-		"$SB_INIT" stop >/dev/null 2>&1 || true
+		if [ "$PLATFORM" = "openwrt" ] && [ -x "$SB_INIT" ]; then
+			"$SB_INIT" stop >/dev/null 2>&1 || true
+		elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+			systemctl stop sing-box.service >/dev/null 2>&1 || true
+		fi
 		local n=0
 		while pidof sing-box >/dev/null 2>&1 && [ "$n" -lt 15 ]; do
 			sleep 1
@@ -569,37 +640,53 @@ download_yacd_archive() {
 install_full_files() {
 	# binary first (replacement is atomic via mv)
 	install_file "$WORK_DIR/new-binary/sing-box" "$SB_BIN" 0755
-	install_file "$ASSET_DIR/init/sing-box.init" "$SB_INIT" 0755
+	if [ "$PLATFORM" = "openwrt" ]; then
+		install_file "$ASSET_DIR/init/sing-box.init" "$SB_INIT" 0755
+	elif [ "$PLATFORM" = "debian" ]; then
+		install_file "$ASSET_DIR/systemd/sing-box.service" "/etc/systemd/system/sing-box.service" 0644
+		install_file "$ASSET_DIR/systemd/singbox-wait-wan" "/usr/local/libexec/singbox-wait-wan" 0755
+	else
+		die "未知平台：$PLATFORM"
+	fi
 	install_file "$ASSET_DIR/sysctl/99-singbox.conf" "/etc/sysctl.d/99-singbox.conf" 0644
 	install_file "$ASSET_DIR/backup/backup.sh" "/root/singbox_backup/backup.sh" 0755
 	mkdir -p /root/singbox_backup/daily || die "无法创建备份目录"
 	chmod 0700 /root/singbox_backup /root/singbox_backup/daily
 
-	# LuCI management page + constrained backend helper.
-	install_file "$ASSET_DIR/luci/main.js" "$LUCI_BASE/main.js" 0644
-	install_file "$ASSET_DIR/luci/singbox-ctl" "$LUCI_CTL" 0755
-	install_file "$ASSET_DIR/luci/luci-app-singbox.menu.json" "$LUCI_MENU" 0644
-	install_file "$ASSET_DIR/luci/luci-app-singbox.acl.json" "$LUCI_ACL" 0644
+	if [ "$PLATFORM" = "openwrt" ]; then
+		# LuCI management page + constrained backend helper.
+		install_file "$ASSET_DIR/luci/main.js" "$LUCI_BASE/main.js" 0644
+		install_file "$ASSET_DIR/luci/singbox-ctl" "$LUCI_CTL" 0755
+		install_file "$ASSET_DIR/luci/luci-app-singbox.menu.json" "$LUCI_MENU" 0644
+		install_file "$ASSET_DIR/luci/luci-app-singbox.acl.json" "$LUCI_ACL" 0644
 
-	# Add the OpenWrt crontab line only when it is not already present.
-	mkdir -p /etc/crontabs
-	[ -f /etc/crontabs/root ] || : > /etc/crontabs/root
-	if ! grep -Fq '/root/singbox_backup/backup.sh' /etc/crontabs/root; then
-		{
-			printf '\n# op-singbox: sing-box daily backup (keep 30 days)\n'
-			printf '30 3 * * * /root/singbox_backup/backup.sh >> /root/singbox_backup/backup.log 2>&1\n'
-		} >> /etc/crontabs/root || die "写入 crontab 失败"
+		# Add the OpenWrt crontab line only when it is not already present.
+		mkdir -p /etc/crontabs
+		[ -f /etc/crontabs/root ] || : > /etc/crontabs/root
+		if ! grep -Fq '/root/singbox_backup/backup.sh' /etc/crontabs/root; then
+			{
+				printf '\n# op-singbox: sing-box daily backup (keep 30 days)\n'
+				printf '30 3 * * * /root/singbox_backup/backup.sh >> /root/singbox_backup/backup.log 2>&1\n'
+			} >> /etc/crontabs/root || die "写入 crontab 失败"
+		fi
+		chmod 0600 /etc/crontabs/root
+	else
+		# Debian/Ubuntu: a dedicated cron.d file; no OpenWrt LuCI/rpcd files.
+		install_file "$ASSET_DIR/debian/op-singbox-backup.cron" "/etc/cron.d/op-singbox-backup" 0644
+		systemctl daemon-reload || die "systemctl daemon-reload 失败"
+		systemctl enable --now cron.service >/dev/null 2>&1 || warn "cron.service 启用/启动失败，请检查系统 cron"
 	fi
-	chmod 0600 /etc/crontabs/root
 
 	# Apply forwarding settings when available (current source config sets both).
 	if command -v sysctl >/dev/null 2>&1; then
 		sysctl -p /etc/sysctl.d/99-singbox.conf >/dev/null 2>&1 || warn "sysctl 设置应用返回非零（当前内核可能已设置）"
 	fi
 
-	if [ -x /etc/init.d/rpcd ]; then /etc/init.d/rpcd restart >/dev/null 2>&1 || warn "rpcd 重启失败"; fi
-	rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null || true
-	if [ -x /etc/init.d/cron ]; then /etc/init.d/cron restart >/dev/null 2>&1 || warn "cron 重启失败"; fi
+	if [ "$PLATFORM" = "openwrt" ]; then
+		if [ -x /etc/init.d/rpcd ]; then /etc/init.d/rpcd restart >/dev/null 2>&1 || warn "rpcd 重启失败"; fi
+		rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null || true
+		if [ -x /etc/init.d/cron ]; then /etc/init.d/cron restart >/dev/null 2>&1 || warn "cron 重启失败"; fi
+	fi
 }
 
 wait_for_singbox() {
@@ -609,6 +696,11 @@ wait_for_singbox() {
 }
 
 do_full() {
+	if [ "$PLATFORM" = "debian" ]; then
+		command -v systemctl >/dev/null 2>&1 || die "Debian/Ubuntu 全量安装需要 systemd（systemctl 未找到）"
+		[ -d /run/systemd/system ] || die "当前未由 systemd 启动（如容器/WSL）；请在 systemd 环境运行，或仅使用 Yacd 相关模式"
+	fi
+	ensure_dependencies
 	check_space 180000
 	check_route
 	prepare_workdir
@@ -616,19 +708,26 @@ do_full() {
 	say "备份现有文件到 $BACKUP_DIR"
 	snapshot_path "/etc/singbox" "singbox-etc"
 	snapshot_path "$SB_BIN" "sing-box.bin"
-	snapshot_path "$SB_INIT" "sing-box.init"
 	snapshot_path "/etc/sysctl.d/99-singbox.conf" "99-singbox.conf"
 	snapshot_path "/root/singbox_backup/backup.sh" "backup.sh"
-	snapshot_path "/etc/crontabs/root" "crontab-root"
-	snapshot_path "$LUCI_BASE/main.js" "luci-main.js"
-	snapshot_path "$LUCI_CTL" "singbox-ctl"
-	snapshot_path "$LUCI_MENU" "luci-menu.json"
-	snapshot_path "$LUCI_ACL" "luci-acl.json"
-	if [ -x "$SB_INIT" ] && "$SB_INIT" enabled >/dev/null 2>&1; then WAS_ENABLED=1; else WAS_ENABLED=0; fi
+	if [ "$PLATFORM" = "openwrt" ]; then
+		snapshot_path "$SB_INIT" "sing-box.init"
+		snapshot_path "/etc/crontabs/root" "crontab-root"
+		snapshot_path "$LUCI_BASE/main.js" "luci-main.js"
+		snapshot_path "$LUCI_CTL" "singbox-ctl"
+		snapshot_path "$LUCI_MENU" "luci-menu.json"
+		snapshot_path "$LUCI_ACL" "luci-acl.json"
+		if [ -x "$SB_INIT" ] && "$SB_INIT" enabled >/dev/null 2>&1; then WAS_ENABLED=1; else WAS_ENABLED=0; fi
+	else
+		snapshot_path "/etc/systemd/system/sing-box.service" "sing-box.service"
+		snapshot_path "/etc/systemd/system/multi-user.target.wants/sing-box.service" "sing-box-wants.service"
+		snapshot_path "/usr/local/libexec/singbox-wait-wan" "singbox-wait-wan"
+		snapshot_path "/etc/cron.d/op-singbox-backup" "op-singbox-backup.cron"
+		if systemctl is-enabled --quiet sing-box.service >/dev/null 2>&1; then WAS_ENABLED=1; else WAS_ENABLED=0; fi
+	fi
 	if pidof sing-box >/dev/null 2>&1; then WAS_RUNNING=1; else WAS_RUNNING=0; fi
 	printf 'WAS_RUNNING=%s\nWAS_ENABLED=%s\n' "$WAS_RUNNING" "$WAS_ENABLED" > "$BACKUP_DIR/state.env"
 
-	ensure_dependencies
 	download_binary
 
 	# Install configuration/static UI into a staging attempt only after all
@@ -648,15 +747,30 @@ do_full() {
 
 	if [ "$CONFIG_DEPLOYED" = 1 ]; then
 		"$SB_BIN" check -c "$SINGBOX_DIR/config.json" > "$WORK_DIR/check.log" 2>&1 || { cat "$WORK_DIR/check.log" >&2; die "sing-box check 失败"; }
-		"$SB_INIT" enable || die "启用 sing-box 开机自启失败"
-		"$SB_INIT" start || die "启动 sing-box 服务失败"
-		wait_for_singbox || die "sing-box 启动超时，请检查 logread"
+		if [ "$PLATFORM" = "openwrt" ]; then
+			"$SB_INIT" enable || die "启用 sing-box 开机自启失败"
+			"$SB_INIT" start || die "启动 sing-box 服务失败"
+			wait_for_singbox || die "sing-box 启动超时，请检查 logread"
+		else
+			systemctl daemon-reload || die "systemctl daemon-reload 失败"
+			systemctl enable sing-box.service || die "启用 sing-box 开机自启失败"
+			systemctl start sing-box.service || die "启动 sing-box 服务失败"
+			wait_for_singbox || die "sing-box 启动超时，请检查 journalctl -u sing-box"
+		fi
 		sleep 1
-		pidof sing-box >/dev/null 2>&1 || die "sing-box 启动后退出，请检查 logread"
+		if [ "$PLATFORM" = "openwrt" ]; then
+			pidof sing-box >/dev/null 2>&1 || die "sing-box 启动后退出，请检查 logread"
+		else
+			pidof sing-box >/dev/null 2>&1 || die "sing-box 启动后退出，请检查 journalctl -u sing-box"
+		fi
 		say "sing-box 运行中，PID: $(pidof sing-box)"
 	else
 		warn "全量组件已安装，但未部署真实 config.json；sing-box 服务未启用/未启动。"
-		warn "请用 --config <私有配置包> 重新运行全量安装，或手动放置 $SINGBOX_DIR/config.json 后执行：$SB_INIT enable && $SB_INIT start"
+		if [ "$PLATFORM" = "openwrt" ]; then
+			warn "请用 --config <私有配置包> 重新运行全量安装，或手动放置 $SINGBOX_DIR/config.json 后执行：$SB_INIT enable && $SB_INIT start"
+		else
+			warn "请用 --config <私有配置包> 重新运行全量安装，或手动放置 $SINGBOX_DIR/config.json 后执行：systemctl enable --now sing-box.service"
+		fi
 	fi
 	ROLLBACK_ARMED=0
 	say "全量安装完成。备份：$BACKUP_DIR"

@@ -8,9 +8,16 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 [ -f install.sh ] || fail "install.sh missing"
 [ -f assets/yacd/group-icons.json ] || fail "group-icons.json missing"
 [ -f assets/yacd/policy-icons.css ] || fail "policy-icons.css missing"
+[ -f assets/systemd/sing-box.service ] || fail "systemd unit missing"
+[ -f assets/systemd/singbox-wait-wan ] || fail "systemd WAN wait helper missing"
+[ -f assets/debian/op-singbox-backup.cron ] || fail "Debian cron file missing"
 
 # Syntax checks (ash is enough for install.sh).
 sh -n install.sh || fail "install.sh syntax"
+sh -n assets/systemd/singbox-wait-wan || fail "WAN wait helper syntax"
+grep -q '^ExecStart=/usr/local/bin/sing-box run -c /etc/singbox/config.json$' assets/systemd/sing-box.service || fail "systemd ExecStart"
+grep -q 'PLATFORM="debian"' install.sh || fail "Debian platform detection"
+grep -q 'ensure_dependencies_debian' install.sh || fail "Debian dependency helper"
 
 # Mapping must contain exactly 29 groups, 29 distinct icons, and all files present.
 mapcount=$(grep -c '"tag":' assets/yacd/group-icons.json || true)

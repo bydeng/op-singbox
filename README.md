@@ -1,13 +1,13 @@
 # op-singbox
 
-面向 **OpenWrt 25.x（x86_64 / aarch64）** 的 sing-box **reF1nd** 通用一键安装器。
+面向 **OpenWrt 25.x、Debian、Ubuntu（x86_64 / aarch64）** 的 sing-box **reF1nd** 通用一键安装器。
 
 它把一套已经验证过的自托管 sing-box 方案打包为可重复安装的项目：
 
 - sing-box **reF1nd fork**（必须是 reF1nd，官方版不支持配置里的 `providers`）
 - TUN 透明代理 + 混合代理的完整配置结构（providers、策略组、rules、DNS/FakeIP）
-- OpenWrt procd 服务、开机自启、重载、依赖检查
-- 自定义 LuCI 管理页 **luci-app-singbox**
+- OpenWrt procd 服务 / Debian、Ubuntu systemd 服务、开机自启、重载、依赖检查
+- OpenWrt 自定义 LuCI 管理页 **luci-app-singbox**；Debian/Ubuntu 直接使用 sing-box 内置 API 提供的 Yacd/dashboard
 - Yacd 策略组图标注入，可在 Yacd 更新后单独恢复；也可一键更新 Yacd 到上游最新构建并自动恢复图标
 - 每日配置备份 crontab、sysctl 转发设置
 - 安装前备份、失败自动回滚、幂等重复运行
@@ -18,17 +18,19 @@
 
 | 项目 | 支持 |
 |---|---|
-| 系统 | OpenWrt / ImmortalWrt 25.x |
+| 系统 | OpenWrt / ImmortalWrt 25.x、Debian、Ubuntu（systemd） |
 | 架构 | `uname -m` = `x86_64` 或 `aarch64` |
 | sing-box | reF1nd fork；默认固定 `1.14.6-reF1nd` |
 | 压缩包 | `amd64-musl` / `arm64-musl` |
-| 安装方式 | 在目标路由器本地以 root 执行 |
+| 服务管理 | OpenWrt 使用 procd；Debian/Ubuntu 使用 systemd（`sing-box.service`） |
+| 管理界面 | OpenWrt 安装 LuCI；Debian/Ubuntu 使用 Yacd（`/etc/singbox/ui`，由 Clash API 提供） |
+| 安装方式 | 在目标设备本地以 root 执行 |
 
 不写死任何路由器 IP、板卡、接口名、WAN/LAN 网段、磁盘布局或主机名。设备依赖在运行时检测。
 
 ## 快速开始
 
-把脚本保存到路由器再运行（脚本需要 `assets/`，单独下载 raw 脚本时会自动下载仓库 tarball）：
+把脚本保存到目标设备再运行（脚本需要 `assets/`，单独下载 raw 脚本时会自动下载仓库 tarball）：
 
 ```sh
 wget -O /tmp/op-singbox-install.sh \
@@ -46,7 +48,7 @@ sh /tmp/op-singbox-install.sh
 
 交互菜单：
 
-1. **全量安装 / 更新**：sing-box 二进制、配置结构、依赖、procd 服务、LuCI、Yacd 图标、备份任务、sysctl。
+1. **全量安装 / 更新**：sing-box 二进制、配置结构、依赖、procd/systemd 服务、OpenWrt LuCI（仅 OpenWrt）、Yacd 图标、备份任务、sysctl。
 2. **仅修改 / 恢复 Yacd 图标**：只改 Yacd 静态前端，不动二进制、配置、订阅缓存和运行状态。
 3. **更新 Yacd**：从 `MetaCubeX/Yacd` 上游 `gh-pages` 拉取最新构建，备份并替换前端，自动重新注入策略组图标，不动 sing-box 配置和进程。
 
@@ -67,13 +69,39 @@ sh install.sh yacd-update
 OP_SINGBOX_MODE=yacd sh /tmp/op-singbox-install.sh
 ```
 
+## Debian / Ubuntu 支持
+
+Debian、Ubuntu 的 `full` 模式使用同一套 sing-box reF1nd 二进制、相同的 `/etc/singbox` 配置结构和 29 组 Yacd 图标，但初始化方式改为 systemd：
+
+| 项目 | Debian / Ubuntu |
+|---|---|
+| 服务单元 | `/etc/systemd/system/sing-box.service` |
+| 启动前等待 WAN 默认路由 | `/usr/local/libexec/singbox-wait-wan`，最多 30 秒 |
+| 重载 | `systemctl reload sing-box` → HUP 主进程 |
+| 开机自启 | `systemctl enable sing-box` |
+| 配置备份 | `/etc/cron.d/op-singbox-backup`（每天 03:30，root） |
+| 依赖 | 用 `apt-get` 自动补装缺少的 `ca-certificates`、`curl`、`iproute2`、`nftables`、`kmod`、`procps`、`cron` 等 |
+| 管理界面 | 不安装 LuCI（LuCI/rpcd 为 OpenWrt 专用）；使用 sing-box 内置 API 提供的 Yacd |
+
+要求：root、systemd 正在运行（PID 1）、`uname -m` 为 `x86_64` 或 `aarch64`、`apt-get` 可用。适用于 Debian / Ubuntu 常规服务器、虚拟机和云主机；**不支持没有 systemd 的容器直接执行 full**，这类环境请只使用 Yacd 相关模式或手动启动 sing-box。
+
+```sh
+# Debian / Ubuntu
+sudo sh install.sh full --config /root/op-singbox-private.tar.gz
+sudo systemctl status sing-box
+sudo systemctl reload sing-box
+sudo journalctl -u sing-box -f
+```
+
+全新安装时 Yacd 由现有配置的 Clash API 外部界面提供，通常为 `http://<服务器IP>:9095/ui/`（具体端口以私有配置为准）。Yacd 的图标恢复、Yacd 更新模式在 Debian/Ubuntu 上与 OpenWrt 完全相同。随后可使用 `systemctl enable --now sing-box`、`systemctl disable --now sing-box` 管理。
+
 ## 全量安装时配置怎么处理
 
 真实配置是私有数据，不在公开仓库里。全量安装有三种情况：
 
 ### 1. 目标设备已有 `/etc/singbox/config.json`
 
-直接复用现有配置目录（包括 `sub.json`、其他订阅缓存、`cache.db`、UI），只升级二进制、服务、LuCI、备份脚本和图标。不会清空或重置已有配置和策略组选择。
+直接复用现有配置目录（包括 `sub.json`、其他订阅缓存、`cache.db`、UI），只升级二进制、服务、备份脚本和图标（OpenWrt 上同时升级 LuCI）。不会清空或重置已有配置和策略组选择。
 
 ### 2. 全新设备，用 `--config` 导入私有配置包
 
@@ -92,7 +120,7 @@ tar -czf op-singbox-private.tar.gz -C /etc/singbox .
 
 ### 3. 全新设备，没有私有配置
 
-脚本会安装完整的程序、LuCI、Yacd、dashboard、`schema.json`，并把脱敏模板放到 `/etc/singbox/config.example.json`。**不会把带占位符的模板当作真实 `config.json` 启用或启动服务。** 安装完成后按提示导入真实配置：
+脚本会安装完整的程序、OpenWrt 上安装 LuCI、Yacd、dashboard、`schema.json`，并把脱敏模板放到 `/etc/singbox/config.example.json`。**不会把带占位符的模板当作真实 `config.json` 启用或启动服务。** 安装完成后按提示导入真实配置：
 
 ```sh
 sh install.sh full --config /root/private-op-singbox.tar.gz
@@ -106,24 +134,31 @@ sh install.sh full --config /root/private-op-singbox.tar.gz
 |---|---|
 | `/usr/local/bin/sing-box` | reF1nd 静态 musl 二进制 |
 | `/etc/singbox/` | 配置、缓存、schema、ui、dashboard |
-| `/etc/init.d/sing-box` | procd 服务；启动前等待默认路由最多 30s；reload 通过 `procd_send_signal` 发 HUP |
+| `/etc/init.d/sing-box` | **OpenWrt** procd 服务；启动前等待默认路由最多 30s；reload 通过 `procd_send_signal` 发 HUP |
+| `/etc/systemd/system/sing-box.service` | **Debian/Ubuntu** systemd 服务；`ExecStartPre` 最多等待 WAN 默认路由 30s |
+| `/usr/local/libexec/singbox-wait-wan` | systemd 等待默认路由的辅助脚本 |
 | `/etc/sysctl.d/99-singbox.conf` | IPv4/IPv6 forwarding |
-| `/etc/crontabs/root` | 每天 03:30 的配置备份任务 |
+| `/etc/crontabs/root` | **OpenWrt** 每天 03:30 的配置备份任务 |
+| `/etc/cron.d/op-singbox-backup` | **Debian/Ubuntu** 每天 03:30 的配置备份任务（带 root 用户列） |
 | `/root/singbox_backup/backup.sh` | 备份 config、provider 缓存、init 脚本，保留 30 天 |
-| `/www/luci-static/resources/view/singbox/main.js` | LuCI 管理页 |
-| `/usr/libexec/singbox-ctl` | LuCI 的受限后端 helper |
-| `/usr/share/luci/menu.d/luci-app-singbox.json` | LuCI 菜单“服务 → sing-box” |
-| `/usr/share/rpcd/acl.d/luci-app-singbox.json` | rpcd ACL |
+| `/www/luci-static/resources/view/singbox/main.js` | **OpenWrt** LuCI 管理页 |
+| `/usr/libexec/singbox-ctl` | **OpenWrt** LuCI 的受限后端 helper |
+| `/usr/share/luci/menu.d/luci-app-singbox.json` | **OpenWrt** LuCI 菜单“服务 → sing-box” |
+| `/usr/share/rpcd/acl.d/luci-app-singbox.json` | **OpenWrt** rpcd ACL |
 
 LuCI 管理页功能：运行状态、启动/停止/重启、开机自启、版本与 GitHub 更新检查、配置编辑（JSON 语法 + `sing-box check` 校验 + 热加载）、服务日志、添加/删除 `providers`。
 
 ## 依赖
 
-脚本用 OpenWrt 25 的 `apk` 自动补装缺少的包：
+**OpenWrt 25**：脚本用 `apk` 自动补装缺少的包：
 
 `kmod-tun`、`bash`、`ca-bundle`、`uclient-fetch`、`luci-base`、`rpcd`、`uhttpd`、`rpcd-mod-file`。
 
-sing-box 的 TUN 自动重定向还依赖系统 nftables 能力（当前 OpenWrt 25 的 firewall4 默认环境具备对应内核模块）。
+**Debian / Ubuntu**：脚本用 `apt-get` 自动补装缺少的包：
+
+`bash`、`ca-certificates`、`curl`、`iproute2`、`nftables`、`kmod`、`procps`、`cron`、`tar`、`gzip`、`coreutils`（`awk` 由系统自带的 `mawk`/`gawk` 提供）。
+
+sing-box 的 TUN 自动重定向还依赖系统 nftables 能力；OpenWrt 25 的 firewall4 默认环境已具备对应内核模块，Debian/Ubuntu 由 `nftables` 包和发行版内核提供。
 
 ## 架构、版本与校验
 
@@ -211,14 +246,19 @@ B=/root/op-singbox-backups/<时间戳-PID>
 
 `manifest` 每行是 `状态|原路径|备份文件名`：`present` 时原文件/目录在 `files/<备份文件名>`，`absent` 表示安装前本来不存在。仅图标模式备份只包含 `index.html`、`sw.js`、`policy-icons/`，不要用它恢复整个 `/etc/singbox`。Yacd 更新模式备份的是完整 `ui` 目录；失败时脚本自动恢复它。
 
-如需彻底清理且无需回退：停止并禁用服务，删除 `/etc/singbox`、`/etc/init.d/sing-box`、二进制、LuCI 四个文件、备份脚本与 crontab 对应行、sysctl 文件；撤销 `rpcd`/cron 后重启相关服务。删除真实配置前请确认你有私有备份。
+如需彻底清理且无需回退：
+
+- **OpenWrt**：停止并禁用 `/etc/init.d/sing-box`，删除 `/etc/singbox`、procd 脚本、二进制、LuCI 四个文件、备份脚本与 crontab 对应行、sysctl 文件；重启 rpcd/cron。
+- **Debian/Ubuntu**：`systemctl disable --now sing-box`，删除 `/etc/singbox`、`/etc/systemd/system/sing-box.service`、`/etc/systemd/system/multi-user.target.wants/sing-box.service`、`/usr/local/libexec/singbox-wait-wan`、二进制、`/etc/cron.d/op-singbox-backup`、备份脚本、sysctl 文件，然后执行 `systemctl daemon-reload`。没有安装 LuCI/rpcd 文件。
+
+删除真实配置前请确认你有私有备份。
 
 ## 安全注意事项
 
 - 不要把 `/etc/singbox/config.json`、`sub.json`、`xbsj.json`、`cache.db`、真实订阅 URL、API secret、路由器密码提交到公开 Git 仓库
 - 不要把完整 `/root/op-singbox-backups` 上传到公开位置
-- 默认 LuCI/Clash API 监听端口沿用当前配置，建议只在可信 LAN 使用，按需修改 secret
-- 执行前建议确认目标 OpenWrt 软件源可用、`/root` 有足够剩余空间（全量约需 180MB 以上临时/备份空间）
+- 默认 LuCI/Clash API 监听端口沿用当前配置，建议只在可信局域网使用，按需修改 secret；Debian/Ubuntu 对外网暴露 9090/9095 前请自行配置防火墙
+- 执行前建议确认目标系统的软件源可用、`/root` 有足够剩余空间（全量约需 180MB 以上临时/备份空间）
 
 ## 已验证与未验证
 
@@ -226,6 +266,7 @@ B=/root/op-singbox-backups/<时间戳-PID>
 - 已在 OpenWrt 25.12.2 aarch64 实机验证现有部署的 LuCI、Yacd 图标注入模式及全量脚本幂等安装
 - 已在 OpenWrt 25.12.2 aarch64 实测 `yacd-update`：更新到 `MetaCubeX/Yacd` 上游 gh-pages 最新构建，新版 Tailwind DOM 中 29 个图标全部生效，`metacubexd` 保留，配置哈希与 sing-box PID 不变；连续运行 hash 稳定
 - x86_64 走同一段 POSIX Shell 逻辑，仅 sing-box 资产名/SHA256/架构检测不同；尚未在真实 x86_64 OpenWrt 设备上做整机实装
+- Debian / Ubuntu 分支已加入 systemd 服务、apt 依赖、systemd 路径卸载/回滚逻辑，并通过 POSIX Shell 语法与仓库自检；当前构建环境没有 Debian/Ubuntu 实机或 systemd 虚拟机，**尚未做真机 full 实装验证**
 
 ## 文件结构
 
@@ -233,6 +274,8 @@ B=/root/op-singbox-backups/<时间戳-PID>
 install.sh                      安装器入口（通用 POSIX sh）
 config/config.example.json      脱敏配置模板（真实密钥为占位符）
 assets/init/sing-box.init       OpenWrt procd 服务
+assets/systemd/                 Debian/Ubuntu systemd 服务与等待 WAN 辅助脚本
+assets/debian/                  Debian/Ubuntu cron.d 备份任务
 assets/luci/                    LuCI 页面、helper、menu、ACL
 assets/backup/backup.sh         每日配置备份脚本
 assets/sysctl/99-singbox.conf   IPv4/IPv6 forwarding

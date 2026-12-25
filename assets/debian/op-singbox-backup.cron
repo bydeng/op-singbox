@@ -1,0 +1,5 @@
+# op-singbox: daily sing-box configuration backup, kept for 30 days.
+# Debian/Ubuntu /etc/cron.d format includes the user column.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+30 3 * * * root /root/singbox_backup/backup.sh >> /root/singbox_backup/backup.log 2>&1
