@@ -56,6 +56,7 @@ grep -q 'yacd-update)' install.sh || fail "missing yacd-update mode"
 head -n 5 config/config.example.json | grep -q '"providers": \[\]' || fail "providers must be the first top-level field"
 if grep -q 'bootstrap-direct' config/config.example.json install.sh assets/luci/main.js; then fail "bootstrap fallback must not be present"; fi
 [ -s config/config.example.json ] || fail "starter config missing"
+[ -s config/merge-template.jq ] || fail "template merge filter missing"
 grep -q 'SINGBOX_INSTALL_API_SECRET' install.sh || fail "missing install-time API secret input"
 if grep -q 'API_SECRET.*-ge 8' install.sh; then fail "API secret length restriction must not be enforced"; fi
 if grep -q 'read_masked_tty\|stty -echo' install.sh; then fail "API secret and subscription input should remain visible"; fi
@@ -106,6 +107,10 @@ grep -q 'sub-del) do_sub_del' install.sh || fail "delete-subscription mode dispa
 grep -q 'probe_subscription_url' install.sh || fail "subscription preflight missing"
 grep -q 'reload_singbox_stable' install.sh || fail "post-reload service stability check missing"
 grep -q 'recover_failed_subscription_change' install.sh || fail "subscription runtime rollback missing"
+grep -q 'MODE=template-update' install.sh || fail "interactive menu template-update option missing"
+grep -q 'template-update) do_template_update' install.sh || fail "template-update mode dispatch missing"
+grep -q 'merge-template.jq' install.sh || fail "template merge filter not wired into installer"
+grep -q 'cleanup_removed_template_rules' install.sh || fail "obsolete template rule cache cleanup missing"
 
 # Bootstrap downloads must be bounded and prefer the mirror to avoid an
 # indefinite "downloading from GitHub" state on constrained networks.

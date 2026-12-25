@@ -56,6 +56,7 @@ sh /tmp/singbox-install.sh
 5. **添加代理**：选择 GitHub 加速代理。默认内置 `https://github.ddyb.cc/` 和 `https://ghp.ddyb.cc/`，也可添加自定义前缀；选中后，运行脚本的 GitHub 下载都会先添加该前缀。
 6. **添加订阅**：输入 provider 标签和订阅 URL，新增 remote provider 并加入现有策略组。
 7. **删除订阅**：选择已有 provider 删除，同时从策略组引用和本地缓存中移除。
+8. **更新配置模板**：把新模板中变更的策略组、路由规则、DNS 规则和规则集同步到现有配置；保留订阅、节点凭据、API secret 与自定义节点/规则。
 
 非交互：
 
@@ -67,9 +68,10 @@ sh install.sh rules
 sh install.sh proxy
 sh install.sh sub-add
 sh install.sh sub-del
+sh install.sh template-update
 ```
 
-`update-yacd` 是 `yacd-update` 的等价别名；`update-rules` 是 `rules` 的等价别名；`add-sub` / `del-sub` 分别是 `sub-add` / `sub-del` 的别名。
+`update-yacd` 是 `yacd-update` 的等价别名；`update-rules` 是 `rules` 的等价别名；`add-sub` / `del-sub` 分别是 `sub-add` / `sub-del` 的别名；`update-template` 是 `template-update` 的别名。
 
 如果当前环境里脚本旁边没有 `assets/`，会自动从本仓库下载源码 tarball 后继续执行。
 非交互模式可通过环境变量传入（用于 `wget | sh`）：
@@ -140,6 +142,41 @@ sh install.sh sub-del
 - 清理对应的 `/etc/singbox/<tag>.json` 订阅缓存（只允许该目录下的普通 JSON 文件）
 - 同样先备份原配置、验证候选配置、原子写回，再按运行状态热加载或等待手动启动
 - 非交互可用 `SINGBOX_INSTALL_SUB_TAG=<tag>`
+
+## 更新配置模板（菜单“更新配置模板”）
+
+```sh
+sh install.sh template-update
+# 等价别名
+sh install.sh update-template
+```
+
+用于在保留现有订阅和本地配置的前提下，升级已安装的 `/etc/singbox/config.json`，把 GitHub 仓库最新模板中变更的策略组和规则同步进来。脚本需要用当前版本（带 `assets/` 或联网自动 bootstrap）运行；已安装的 `/etc/singbox/config.example.json` 是上一版模板基线，不能手工删除。
+
+**从新模板更新：**
+
+- 策略组（`outbounds` 中模板管理的组）：新增组、修改选项/默认值/规则引用、移除旧组。例：旧 `Steam` 单选组移除、`GLOBAL` 入口替换成 `游戏平台`。
+- 路由规则 `route.rules`、`route.final` 等模板管理的路由字段
+- DNS 规则 `dns.rules`
+- 规则集定义：现有配置是本地缓存模式时继续保持 local 模式，不改回 remote；新模板需要的规则集先补齐下载并校验，不再使用的旧托管缓存清理掉
+- 成功后将新模板写入 `/etc/singbox/config.example.json`，作为下一次升级基线
+
+**保留不动：**
+
+- 顶层 `providers` 整个列表：订阅 URL、token、路径、更新间隔等凭据均来自 live 配置
+- 已有 provider 承载策略组（手动选择、地区手动/自动、自动选择）的 `providers` 引用；新模板新增的此类组自动继承当前全部 providers
+- `services`、`experimental`（含 API secret）、`inbounds`、`certificate`、`ntp`、`log`、DNS 服务器/缓存等未托管字段
+- 运行时节点选择和 `cache.db`
+- 通过比对“旧已安装模板 → 新模板 → live”识别出的操作员自定义 outbounds、route rules、dns rules、rule_set；自定义项追加在托管项之后
+
+**安全行为：**
+
+- 变更前把 live 配置、旧模板、规则清单快照到 `/root/singbox-install-backups/`
+- 本地规则缓存模式新增规则时，先下载完整并校验，再合并配置；失败会恢复旧模板、旧清单和配置
+- 候选配置经过 `sing-box check` 后原子替换；运行中的服务会热加载并连续观察稳定性，失败自动回滚原配置
+- 无差异时不改配置、不重载服务，只同步已安装的模板文件；可重复执行
+
+非交互也可用 `SINGBOX_INSTALL_MODE=template-update`。
 
 ## 游戏平台分流（游戏平台策略组）
 

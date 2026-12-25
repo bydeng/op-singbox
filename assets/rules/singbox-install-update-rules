@@ -190,7 +190,7 @@ log "downloaded $downloaded rule sets to /tmp; validating candidate config"
 # Validate the whole config with local paths in /tmp before touching live cache
 # or config. Remote entries become local; already-local managed entries point
 # at the freshly downloaded temporary copies for this check.
-jq --arg dir "$WORK/downloads" '
+jq --arg dir "$WORK/downloads" --slurpfile managed "$RUN_MANIFEST" '
 	.route.rule_set |= map(
 		if .type == "remote" then
 			.type = "local"
@@ -198,7 +198,15 @@ jq --arg dir "$WORK/downloads" '
 				+ (if .format == "binary" then ".srs" else ".json" end))
 			| del(.url, .initial_path, .http_client, .update_interval, .download_detour)
 		elif .type == "local" and (.path | startswith("/etc/singbox/rules/")) then
-			.path = ($dir + "/" + (.path | split("/") | last))
+			(.path | split("/") | last) as $base
+			| if (($base | contains("{tag}")) or (([$managed[0].rules[].file] | index($base)) != null)) then
+				.path = ($dir + "/" + $base)
+			else
+				# Local rule_set added by the operator, not managed by the
+				# manifest: validate it from its live cache, never as a
+				# non-existent temporary download.
+				.
+			end
 		else . end
 	)
 ' "$CONFIG" > "$WORK/config.check.json" || die "cannot create candidate config"

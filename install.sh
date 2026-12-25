@@ -81,9 +81,10 @@ singbox-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键
   sh install.sh proxy           添加/选择 GitHub 加速代理（也用于交互菜单第 5 项）
   sh install.sh sub-add         添加订阅 provider（也用于交互菜单第 6 项）
   sh install.sh sub-del         删除订阅 provider（也用于交互菜单第 7 项）
+  sh install.sh template-update 用新模板更新策略组/规则，保留订阅和密钥（菜单第 8 项）
 
 选项:
-  --mode full|yacd|yacd-update|rules|proxy|sub-add|sub-del
+  --mode full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update
                                 同一作用（可与 install.sh 后直接跟模式）
   --version <版本>              指定 reF1nd 版本，默认 1.14.6-reF1nd
   --config <目录|tar.gz包>      全量安装时导入私有配置包（含 config.json、
@@ -91,7 +92,7 @@ singbox-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键
   --help                        显示本帮助
 
 环境变量:
-  SINGBOX_INSTALL_MODE=full|yacd|yacd-update|rules|proxy|sub-add|sub-del
+  SINGBOX_INSTALL_MODE=full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update
                                 适合 wget|sh 管道方式（非交互）
   SINGBOX_INSTALL_CONFIG=<路径>      等同 --config
   SINGBOX_INSTALL_API_SECRET=<值>    全新配置的 API secret（任意非空值；也可交互输入）
@@ -180,7 +181,7 @@ fetch_with_mirror() {
 parse_args() {
 	while [ $# -gt 0 ]; do
 		case "$1" in
-			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy|sub-add|sub-del|add-sub|del-sub)
+			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy|sub-add|sub-del|add-sub|del-sub|template-update|update-template)
 				[ -z "$MODE" ] || die "模式重复指定"
 				MODE="$1"; shift ;;
 			--mode)
@@ -210,9 +211,10 @@ parse_args() {
 	if [ "$MODE" = "update-rules" ]; then MODE="rules"; fi
 	if [ "$MODE" = "add-sub" ]; then MODE="sub-add"; fi
 	if [ "$MODE" = "del-sub" ]; then MODE="sub-del"; fi
+	if [ "$MODE" = "update-template" ]; then MODE="template-update"; fi
 	case "$MODE" in
-		""|full|yacd|yacd-update|rules|proxy|sub-add|sub-del) ;;
-		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules、proxy、sub-add、sub-del）" ;;
+		""|full|yacd|yacd-update|rules|proxy|sub-add|sub-del|template-update) ;;
+		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules、proxy、sub-add、sub-del、template-update）" ;;
 	esac
 	SINGBOX_VERSION="${SINGBOX_VERSION#v}"
 }
@@ -264,7 +266,7 @@ trap 'exit 129' HUP
 
 choose_mode() {
 	if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
-		die "非交互环境请指定 full、yacd、yacd-update、rules、proxy、sub-add 或 sub-del，例如：sh install.sh full"
+		die "非交互环境请指定 full、yacd、yacd-update、rules、proxy、sub-add、sub-del 或 template-update，例如：sh install.sh full"
 	fi
 	printf '\n'
 	printf '\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
@@ -280,6 +282,8 @@ choose_mode() {
 	printf '  \033[1;36m订阅管理\033[0m\n'
 	printf '   \033[1;32m6\033[0m  添加订阅             新增 provider 并加入现有策略组\n'
 	printf '   \033[1;32m7\033[0m  删除订阅             移除 provider，至少保留一个\n'
+	printf '  \033[1;36m配置管理\033[0m\n'
+	printf '   \033[1;32m8\033[0m  更新配置模板        同步新模板的策略组/规则，保留订阅与密钥\n'
 	printf '   \033[1;32m0\033[0m  退出\n'
 	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
 	if [ -n "$PROXY_PREFIX" ]; then
@@ -287,7 +291,7 @@ choose_mode() {
 	else
 		printf '  GitHub 加速代理：\033[2m未选择（默认下载）\033[0m\n'
 	fi
-	printf '\n  请选择 [0-7]: '
+	printf '\n  请选择 [0-8]: '
 	local choice=""
 	if [ -r /dev/tty ]; then read -r choice < /dev/tty || true; else read -r choice || true; fi
 	case "$choice" in
@@ -298,6 +302,7 @@ choose_mode() {
 		5) MODE=proxy ;;
 		6) MODE=sub-add ;;
 		7) MODE=sub-del ;;
+		8) MODE=template-update ;;
 		0|"") exit 0 ;;
 		*) die "无效选择：$choice" ;;
 	esac
@@ -1109,6 +1114,165 @@ do_sub_del() {
 	say "订阅已删除：$tag；已从所有策略组的 providers 引用中移除"
 }
 
+cleanup_removed_template_rules() {
+	# Remove only rule cache files that were in the previous managed manifest
+	# and are neither in the new manifest nor referenced by the new config.
+	local candidate="$1" desired="$2" old_manifest="$3"
+	[ -f "$old_manifest" ] || return 0
+	jq -r --slurpfile new "$desired" '
+		.rules[]? | . as $r
+		| select(([$new[0].rules[].tag] | index($r.tag)) == null)
+		| [.file, .tag] | @tsv
+	' "$old_manifest" > "$WORK_DIR/template-obsolete.tsv" || return 0
+	local file tag
+	while IFS="$(printf '\t')" read -r file tag; do
+		[ -n "$file" ] || continue
+		case "$file" in */*|*..*|.*) warn "跳过异常缓存名：$file"; continue ;; esac
+		grep -Fq "\"$file\"" "$candidate" && continue
+		if [ -f "$SINGBOX_DIR/rules/$file" ] && [ ! -L "$SINGBOX_DIR/rules/$file" ]; then
+			rm -f "$SINGBOX_DIR/rules/$file" && say "已移除模板不再使用的规则缓存：$file（原 $tag）"
+		fi
+	done < "$WORK_DIR/template-obsolete.tsv"
+}
+
+do_template_update() {
+	[ -z "$CONFIG_PACKAGE" ] || die "template-update 模式不接受 --config"
+	local cfg="$SINGBOX_DIR/config.json"
+	local old_tpl="$SINGBOX_DIR/config.example.json"
+	local new_tpl="$SCRIPT_DIR/config/config.example.json"
+	local filter="$SCRIPT_DIR/config/merge-template.jq"
+	local manifest="$SINGBOX_DIR/rules.sources.json"
+	local rules_dir="$SINGBOX_DIR/rules"
+	[ -f "$cfg" ] || die "未找到 $cfg，请先运行 full 安装"
+	[ -f "$old_tpl" ] || die "未找到已安装的旧模板 $old_tpl，无法识别受管策略组；请勿手工删除该文件"
+	[ -f "$new_tpl" ] || die "新配置模板缺失：$new_tpl"
+	[ -f "$filter" ] || die "模板合并规则缺失：$filter"
+	[ -x "$SB_BIN" ] || die "未找到 sing-box 可执行文件"
+	command -v jq >/dev/null 2>&1 || die "未找到 jq"
+	jq -e 'type == "object" and (.outbounds | type) == "array" and (.route | type) == "object" and (.dns | type) == "object"' "$old_tpl" "$new_tpl" >/dev/null 2>&1 \
+		|| die "旧或新配置模板不是有效 JSON 结构"
+	prepare_workdir
+	local was_running=0 local_mode=0 need_rules=0
+	if command -v pidof >/dev/null 2>&1 && pidof sing-box >/dev/null 2>&1; then was_running=1; fi
+	init_backup
+	snapshot_path "$cfg" "config.json"
+	snapshot_path "$old_tpl" "config.example.json"
+	if [ -e "$manifest" ]; then snapshot_path "$manifest" "rules.sources.json"; fi
+	ROLLBACK_ARMED=1
+	say "备份原配置、模板和规则清单到 $BACKUP_DIR"
+	if [ -s "$manifest" ] && jq -e '([.route.rule_set[]? | select(.type == "remote")] | length) == 0' "$cfg" >/dev/null 2>&1; then
+		local_mode=1
+	fi
+
+	local desired="$WORK_DIR/template-desired.manifest.json"
+	jq '
+		{
+			version: 1,
+			rules: [
+				.route.rule_set[]? | select(.type == "remote") | . as $r
+				| ($r.tag | if type == "array" then .[] else . end) as $tag
+				| ($r.format // (if (($r.url // "") | endswith(".srs")) then "binary" else "source" end)) as $fmt
+				| {tag: $tag, format: $fmt, url: $r.url, file: ($tag + (if $fmt == "binary" then ".srs" else ".json" end))}
+			]
+		}
+	' "$new_tpl" > "$desired" || die "无法从新模板生成规则清单"
+	jq -e '.version == 1 and ((.rules | length) > 0) and ([.rules[].tag] | unique | length) == (.rules | length)' "$desired" >/dev/null 2>&1 \
+		|| die "新模板规则清单为空或存在重复 tag"
+	local tab
+	tab=$(printf '\t')
+	jq -r '.rules[] | [.tag, .format, .url, .file] | @tsv' "$desired" > "$WORK_DIR/template-desired.tsv" \
+		|| die "无法枚举新模板规则清单"
+
+	if [ "$local_mode" = 1 ]; then
+		local tag _fmt _url file
+		while IFS="$tab" read -r tag _fmt _url file; do
+			case "$tag/$file" in */*/*|*..*) die "新模板规则清单包含不安全路径" ;; esac
+			if [ ! -s "$rules_dir/$file" ]; then need_rules=1; fi
+		done < "$WORK_DIR/template-desired.tsv"
+		if [ -s "$manifest" ]; then
+			jq -en --slurpfile current "$manifest" --slurpfile wanted "$desired" \
+				'(($current[0].rules // []) | sort_by(.tag)) == (($wanted[0].rules // []) | sort_by(.tag))' >/dev/null 2>&1 \
+				|| need_rules=1
+		else
+			need_rules=1
+		fi
+	fi
+
+	if [ "$local_mode" = 1 ] && [ "$need_rules" = 1 ]; then
+		[ -x "$RULES_UPDATER" ] || die "新模板需要更新本地规则缓存，但未找到 $RULES_UPDATER"
+		local union="$WORK_DIR/template-rule-union.manifest.json"
+		if [ -s "$manifest" ]; then
+			jq --slurpfile wanted "$desired" '
+				($wanted[0].rules) as $new
+				| {version: 1, rules: ([.rules[]? | . as $o | select(([$new[].tag] | index($o.tag)) == null)] + $new)}
+			' "$manifest" > "$union" || die "无法生成模板规则并集清单"
+		else
+			cp "$desired" "$union" || die "无法准备模板规则清单"
+		fi
+		jq -e '.version == 1 and ((.rules | length) > 0)' "$union" >/dev/null 2>&1 || die "模板规则并集清单无效"
+		say "新模板需要未缓存规则集：先下载并验证规则缓存（旧配置暂不替换）..."
+		install_file "$union" "$manifest" 0600
+		if ! "$RULES_UPDATER" > "$WORK_DIR/template-rules-update.log" 2>&1; then
+			tail -n 8 "$WORK_DIR/template-rules-update.log" >&2 || true
+			die "新模板规则下载/校验失败；已恢复旧模板、旧清单和配置"
+		fi
+		say "新模板所需规则集已下载并校验"
+	fi
+
+	local candidate="$WORK_DIR/template.new.json"
+	jq --slurpfile old "$old_tpl" --slurpfile new "$new_tpl" --arg rules_dir "$rules_dir" --argjson local_mode "$local_mode" \
+		-f "$filter" "$cfg" > "$candidate" || die "合并新模板策略组和规则失败"
+	if [ "$(jq -S -c . "$cfg")" = "$(jq -S -c . "$candidate")" ]; then
+		install_file "$new_tpl" "$old_tpl" 0600
+		if [ "$local_mode" = 1 ]; then install_file "$desired" "$manifest" 0600; fi
+		ROLLBACK_ARMED=0
+		say "策略组和规则已是最新模板，无需修改配置或重启服务；已同步已安装模板文件"
+		if [ "$local_mode" = 1 ] && [ -f "$BACKUP_DIR/files/rules.sources.json" ]; then
+			cleanup_removed_template_rules "$candidate" "$desired" "$BACKUP_DIR/files/rules.sources.json"
+		fi
+		return 0
+	fi
+
+	local added removed changed rules_added rules_removed dns_added dns_removed rs_added rs_removed
+	added=$(jq -nr --slurpfile old "$cfg" --slurpfile new "$candidate" '([$new[0].outbounds[].tag] - [$old[0].outbounds[].tag]) | join("、")')
+	removed=$(jq -nr --slurpfile old "$cfg" --slurpfile new "$candidate" '([$old[0].outbounds[].tag] - [$new[0].outbounds[].tag]) | join("、")')
+	changed=$(jq -nr --slurpfile old "$cfg" --slurpfile new "$candidate" '
+		[$new[0].outbounds[] as $n
+		| select(([$old[0].outbounds[].tag] | index($n.tag)) != null)
+		| select(([$old[0].outbounds[] | select(.tag == $n.tag) | del(.providers)][0]) != ($n | del(.providers)))
+		| $n.tag] | join("、")')
+	rules_added=$(jq -nr --slurpfile old "$cfg" --slurpfile new "$candidate" '([$new[0].route.rules[]] - [$old[0].route.rules[]]) | length')
+	rules_removed=$(jq -nr --slurpfile old "$cfg" --slurpfile new "$candidate" '([$old[0].route.rules[]] - [$new[0].route.rules[]]) | length')
+	dns_added=$(jq -nr --slurpfile old "$cfg" --slurpfile new "$candidate" '([$new[0].dns.rules[]] - [$old[0].dns.rules[]]) | length')
+	dns_removed=$(jq -nr --slurpfile old "$cfg" --slurpfile new "$candidate" '([$old[0].dns.rules[]] - [$new[0].dns.rules[]]) | length')
+	rs_added=$(jq -nr --slurpfile old "$cfg" --slurpfile new "$candidate" '(([$new[0].route.rule_set[].tag] | flatten) - ([$old[0].route.rule_set[].tag] | flatten)) | unique | join("、")')
+	rs_removed=$(jq -nr --slurpfile old "$cfg" --slurpfile new "$candidate" '(([$old[0].route.rule_set[].tag] | flatten) - ([$new[0].route.rule_set[].tag] | flatten)) | unique | join("、")')
+	say "模板差异：策略组新增[${added:-无}] 修改[${changed:-无}] 移除[${removed:-无}]"
+	say "规则差异：路由 +$rules_added/-$rules_removed，DNS +$dns_added/-$dns_removed，规则集标签新增[${rs_added:-无}] 移除[${rs_removed:-无}]"
+	say "保留 providers、订阅/节点、API secret 及自定义 outbounds/rules"
+	apply_subscription_candidate "$candidate"
+	if [ "$local_mode" = 1 ]; then install_file "$desired" "$manifest" 0600; fi
+	install_file "$new_tpl" "$old_tpl" 0600
+	if [ "$was_running" = 1 ]; then
+		if ! reload_singbox_stable; then
+			recover_failed_subscription_change
+			die "模板更新失败：热加载后 sing-box 未保持运行，已回滚原配置"
+		fi
+		say "sing-box 已热加载并保持运行"
+	else
+		if [ "$PLATFORM" = "debian" ]; then
+			say "sing-box 当前未运行，配置已保存；请手动执行：systemctl start sing-box"
+		else
+			say "sing-box 当前未运行，配置已保存；请手动执行：$SB_INIT start"
+		fi
+	fi
+	ROLLBACK_ARMED=0
+	if [ "$local_mode" = 1 ] && [ -f "$BACKUP_DIR/files/rules.sources.json" ]; then
+		cleanup_removed_template_rules "$candidate" "$desired" "$BACKUP_DIR/files/rules.sources.json"
+	fi
+	say "配置模板更新完成；备份在 $BACKUP_DIR"
+}
+
 prepare_singbox_dir() {
 	mkdir -p "$SINGBOX_DIR" || die "无法创建 $SINGBOX_DIR"
 	if [ -n "$CONFIG_PACKAGE" ]; then
@@ -1572,5 +1736,6 @@ case "$MODE" in
 	rules) do_rules_update ;;
 	sub-add) do_sub_add ;;
 	sub-del) do_sub_del ;;
+	template-update) do_template_update ;;
 	*) die "无效模式：$MODE" ;;
 esac
