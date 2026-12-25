@@ -86,6 +86,9 @@ grep -q 'MODE=sub-add' install.sh || fail "interactive menu add-subscription opt
 grep -q 'MODE=sub-del' install.sh || fail "interactive menu delete-subscription option missing"
 grep -q 'sub-add) do_sub_add' install.sh || fail "add-subscription mode dispatch missing"
 grep -q 'sub-del) do_sub_del' install.sh || fail "delete-subscription mode dispatch missing"
+grep -q 'probe_subscription_url' install.sh || fail "subscription preflight missing"
+grep -q 'reload_singbox_stable' install.sh || fail "post-reload service stability check missing"
+grep -q 'recover_failed_subscription_change' install.sh || fail "subscription runtime rollback missing"
 
 # Bootstrap downloads must be bounded and prefer the mirror to avoid an
 # indefinite "downloading from GitHub" state on constrained networks.

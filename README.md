@@ -125,10 +125,11 @@ sh install.sh sub-del
 
 - 提示 provider 标签，默认依次建议 `sub`、`sub2`、`sub3`…；只允许字母、数字、`.`、`_`、`-`，最长 32 字符
 - 提示订阅 URL（输入不回显）；支持 http:// 或 https://，不允许空白，URL 不写入日志
+- 写入前先下载订阅到 `/tmp` 做预检：必须成功获取并包含非空 `outbounds` 或 `endpoints` 节点列表；HTTP 500、超时或错误对象会在修改配置前被拒绝
 - 为新 provider 自动创建 `/etc/singbox/<tag>.json` 缓存路径并配置 6 小时更新、健康检查
 - 把新 tag 追加到所有现有 `providers` 策略组的引用列表，不会替换旧 provider
 - 变更前把原配置备份到 `/root/singbox-install-backups/`，写入前用 `sing-box check` 验证候选配置，成功后原子替换
-- service 正在运行则用 init/systemd reload 热加载；未运行时只保存配置并提示手动启动，不自动启动
+- 服务正在运行时才热加载，并连续观察约 4 秒确认进程没有退出；若新订阅导致启动失败，会自动恢复操作前的配置并重启旧配置。未运行时只保存配置并提示手动启动，不自动启动
 - 非交互可用 `SINGBOX_INSTALL_SUB_TAG=<tag>`、`SINGBOX_INSTALL_SUBSCRIPTION_URL=<url>`
 
 ### 删除订阅

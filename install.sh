@@ -787,7 +787,9 @@ prompt_for_subscription() {
 	local cfg="$1" url="" attempts=0
 	url="${SINGBOX_INSTALL_SUBSCRIPTION_URL:-${OP_SINGBOX_SUBSCRIPTION_URL:-}}"
 	if [ -n "$url" ]; then
-		import_subscription_url "$cfg" "$url" || die "SINGBOX_INSTALL_SUBSCRIPTION_URL 格式无效（http/https，且不含空白）"
+		valid_subscription_url "$url" || die "SINGBOX_INSTALL_SUBSCRIPTION_URL 格式无效（http/https，且不含空白）"
+		probe_subscription_url "$url" || die "SINGBOX_INSTALL_SUBSCRIPTION_URL 预检失败：下载超时、HTTP 错误或未返回有效节点列表"
+		import_subscription_url "$cfg" "$url" || die "写入订阅配置失败"
 		return 0
 	fi
 	if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
@@ -804,10 +806,10 @@ prompt_for_subscription() {
 			warn "Debian/Ubuntu 全新安装必须输入订阅 URL，请重试"
 			continue
 		fi
-		if import_subscription_url "$cfg" "$url"; then
+		if valid_subscription_url "$url" && probe_subscription_url "$url" && import_subscription_url "$cfg" "$url"; then
 			return 0
 		fi
-		warn "订阅 URL 格式无效（需要 http:// 或 https://，且不含空白），请重试"
+		warn "订阅 URL 格式无效、下载失败或未返回有效节点列表，请检查后重试"
 	done
 	die "未输入有效的订阅 URL，安装已中止"
 }
@@ -834,6 +836,22 @@ valid_subscription_url() {
 	esac
 	if printf '%s' "$1" | grep -q '[[:space:]]'; then return 1; fi
 	return 0
+}
+
+probe_subscription_url() {
+	# Fetch the provider document into /tmp and require a real node list.
+	# A syntactically valid config is not enough: sing-box aborts startup when a
+	# remote provider returns HTTP 500 or an error object instead of nodes.
+	local url="$1" out="${WORK_DIR}/subscription-probe.json"
+	[ -n "${WORK_DIR:-}" ] || return 1
+	fetch_file "$url" "$out" 60 || return 1
+	jq -e '
+		if type == "array" then length > 0
+		else
+			((.outbounds? | type) == "array" and (.outbounds | length) > 0)
+			or ((.endpoints? | type) == "array" and (.endpoints | length) > 0)
+		end
+	' "$out" >/dev/null 2>&1
 }
 
 provider_tag_available() {
@@ -897,26 +915,58 @@ apply_subscription_candidate() {
 	say "配置校验通过并已原子保存"
 }
 
-reload_singbox_if_running() {
-	if ! command -v pidof >/dev/null 2>&1 || ! pidof sing-box >/dev/null 2>&1; then
-		if [ "$PLATFORM" = "debian" ]; then
-			say "sing-box 当前未运行，配置已保存；请手动执行：systemctl start sing-box"
-		else
-			say "sing-box 当前未运行，配置已保存；请手动执行：$SB_INIT start"
-		fi
-		return 0
-	fi
+reload_singbox_stable() {
+	# Trigger reload and require the process to stay alive for several
+	# consecutive samples. Provider fetch failures happen asynchronously after
+	# HUP, so a successful reload command alone is not enough.
+	local reload_ok=0 pids n=0 stable=0
 	if [ "$PLATFORM" = "openwrt" ] && [ -x "$SB_INIT" ]; then
-		"$SB_INIT" reload >/dev/null 2>&1 && { say "sing-box 已热加载"; return 0; }
+		"$SB_INIT" reload >/dev/null 2>&1 && reload_ok=1
 	elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
-		systemctl reload sing-box.service >/dev/null 2>&1 && { say "sing-box 已热加载"; return 0; }
+		systemctl reload sing-box.service >/dev/null 2>&1 && reload_ok=1
 	fi
-	local pids
-	pids=$(pidof sing-box 2>/dev/null || true)
-	if [ -n "$pids" ] && kill -HUP $pids >/dev/null 2>&1; then
-		say "sing-box 已热加载"
+	if [ "$reload_ok" = 0 ]; then
+		pids=$(pidof sing-box 2>/dev/null || true)
+		[ -n "$pids" ] && kill -HUP $pids >/dev/null 2>&1 && reload_ok=1
+	fi
+	[ "$reload_ok" = 1 ] || return 1
+	while [ "$n" -lt 16 ]; do
+		sleep 1
+		n=$((n + 1))
+		if pidof sing-box >/dev/null 2>&1; then
+			stable=$((stable + 1))
+		else
+			stable=0
+		fi
+		if [ "$stable" -ge 4 ]; then return 0; fi
+	done
+	return 1
+}
+
+recover_failed_subscription_change() {
+	# Called while rollback is still armed after sing-box rejected a candidate
+	# at runtime. Restore config.json from this operation's backup, then start
+	# the previous working configuration again.
+	local n=0 stable=0
+	ROLLBACK_ARMED=0
+	warn "sing-box 热加载后未保持运行，正在恢复原配置..."
+	rollback_snapshot >/dev/null 2>&1 || warn "恢复备份时出现错误，请检查 $BACKUP_DIR"
+	if [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+		systemctl reset-failed sing-box.service >/dev/null 2>&1 || true
+		systemctl restart sing-box.service >/dev/null 2>&1 || true
+	elif [ "$PLATFORM" = "openwrt" ] && [ -x "$SB_INIT" ]; then
+		"$SB_INIT" restart >/dev/null 2>&1 || true
+	fi
+	while [ "$n" -lt 15 ]; do
+		sleep 1
+		n=$((n + 1))
+		if pidof sing-box >/dev/null 2>&1; then stable=$((stable + 1)); else stable=0; fi
+		[ "$stable" -ge 2 ] && break
+	done
+	if [ "$stable" -ge 2 ]; then
+		say "已恢复原配置，sing-box 正在运行"
 	else
-		warn "配置已保存，但热加载失败；请手动重启 sing-box"
+		warn "原配置已恢复，但 sing-box 未恢复运行；请检查服务日志"
 	fi
 }
 
@@ -925,7 +975,7 @@ do_sub_add() {
 	[ -f "$SINGBOX_DIR/config.json" ] || die "未找到 $SINGBOX_DIR/config.json，请先运行 full 安装"
 	[ -x "$SB_BIN" ] || die "未找到 sing-box 可执行文件"
 	prepare_workdir
-	local cfg="$SINGBOX_DIR/config.json" tag="" url="" suggested n attempts=0
+	local cfg="$SINGBOX_DIR/config.json" tag="" url="" suggested n attempts=0 was_running=0
 	suggested="sub"; n=2
 	while ! provider_tag_available "$cfg" "$suggested"; do suggested="sub$n"; n=$((n + 1)); done
 	tag="${SINGBOX_INSTALL_SUB_TAG:-}"
@@ -965,6 +1015,13 @@ do_sub_add() {
 		done
 		[ -n "$url" ] || die "未输入有效的订阅 URL，操作已取消"
 	fi
+	say "预检订阅地址：下载节点列表到 /tmp 并验证（URL 不回显）"
+	if ! probe_subscription_url "$url"; then
+		rm -f "$WORK_DIR/subscription-probe.json"
+		die "订阅预检失败：地址超时、返回 HTTP 错误或没有有效节点列表；未修改配置"
+	fi
+	rm -f "$WORK_DIR/subscription-probe.json"
+	if command -v pidof >/dev/null 2>&1 && pidof sing-box >/dev/null 2>&1; then was_running=1; fi
 	init_backup
 	snapshot_path "$cfg" "config.json"
 	ROLLBACK_ARMED=1
@@ -972,9 +1029,23 @@ do_sub_add() {
 	build_add_subscription_candidate "$cfg" "$tag" "$url" "$WORK_DIR/subscription-added.json"
 	ensure_providers_first "$WORK_DIR/subscription-added.json" >/dev/null 2>&1 || true
 	apply_subscription_candidate "$WORK_DIR/subscription-added.json"
-	ROLLBACK_ARMED=0
+	if [ "$was_running" = 1 ]; then
+		if ! reload_singbox_stable; then
+			rm -f "$SINGBOX_DIR/$tag.json"
+			recover_failed_subscription_change
+			die "添加订阅失败：热加载后 sing-box 未保持运行，已回滚到原配置"
+		fi
+		ROLLBACK_ARMED=0
+		say "sing-box 已热加载并保持运行"
+	else
+		ROLLBACK_ARMED=0
+		if [ "$PLATFORM" = "debian" ]; then
+			say "sing-box 当前未运行，配置已保存；请手动执行：systemctl start sing-box"
+		else
+			say "sing-box 当前未运行，配置已保存；请手动执行：$SB_INIT start"
+		fi
+	fi
 	say "订阅已添加：$tag（URL 不回显、不写入日志）；已加入现有策略组的 providers 列表"
-	reload_singbox_if_running
 }
 
 do_sub_del() {
@@ -982,7 +1053,7 @@ do_sub_del() {
 	[ -f "$SINGBOX_DIR/config.json" ] || die "未找到 $SINGBOX_DIR/config.json，请先运行 full 安装"
 	[ -x "$SB_BIN" ] || die "未找到 sing-box 可执行文件"
 	prepare_workdir
-	local cfg="$SINGBOX_DIR/config.json" count tag="" choice list="$WORK_DIR/provider-tags.list" cache_path i p
+	local cfg="$SINGBOX_DIR/config.json" count tag="" choice list="$WORK_DIR/provider-tags.list" cache_path i p was_running=0
 	count=$(jq -r '(.providers // []) | length' "$cfg" 2>/dev/null || echo 0)
 	if [ "$count" -le 1 ]; then
 		die "当前只有 ${count} 个 provider；至少保留一个，不能删除最后一个订阅"
@@ -1012,13 +1083,28 @@ do_sub_del() {
 		tag=$(sed -n "${choice}p" "$list")
 	fi
 	cache_path=$(jq -r --arg tag "$tag" '.providers[]? | select(.tag == $tag) | .path // empty' "$cfg" | head -n 1)
+	if command -v pidof >/dev/null 2>&1 && pidof sing-box >/dev/null 2>&1; then was_running=1; fi
 	init_backup
 	snapshot_path "$cfg" "config.json"
 	ROLLBACK_ARMED=1
 	say "备份原配置到 $BACKUP_DIR"
 	build_delete_subscription_candidate "$cfg" "$tag" "$WORK_DIR/subscription-removed.json"
 	apply_subscription_candidate "$WORK_DIR/subscription-removed.json"
-	ROLLBACK_ARMED=0
+	if [ "$was_running" = 1 ]; then
+		if ! reload_singbox_stable; then
+			recover_failed_subscription_change
+			die "删除订阅失败：热加载后 sing-box 未保持运行，已回滚到原配置"
+		fi
+		ROLLBACK_ARMED=0
+		say "sing-box 已热加载并保持运行"
+	else
+		ROLLBACK_ARMED=0
+		if [ "$PLATFORM" = "debian" ]; then
+			say "sing-box 当前未运行，配置已保存；请手动执行：systemctl start sing-box"
+		else
+			say "sing-box 当前未运行，配置已保存；请手动执行：$SB_INIT start"
+		fi
+	fi
 	if [ -n "$cache_path" ]; then
 		case "$cache_path" in
 			"$SINGBOX_DIR"/*.json)
@@ -1034,7 +1120,6 @@ do_sub_del() {
 		esac
 	fi
 	say "订阅已删除：$tag；已从所有策略组的 providers 引用中移除"
-	reload_singbox_if_running
 }
 
 prepare_singbox_dir() {
