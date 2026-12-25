@@ -189,10 +189,10 @@ sh install.sh update-template
 | 顺序 | 规则集 | 去向 | 覆盖与原因 |
 |---:|---|---|---|
 | 1 | `geosite-category-game-platforms-download` | 直连 | 官方游戏下载 CDN 分类，跨 Steam/Epic/EA/Ubisoft/Blizzard/GOG/Xbox/Riot/Rockstar/Bethesda/PlayStation 等；这是唯一的通用下载 CDN 直连规则，**必须在各平台代理规则之前** |
-| 2 | `geosite-steam@cn` | 直连 | Steam 专用的国内 CDN、Steam 中国等域名的显式优先规则 |
-| 3 | `geosite-steam` | 游戏平台 | Steam 商店/社区/登录/服务器等非下载域名；由 `游戏平台` 组决定最终出口 |
-| 4 | `geosite-category-games@cn` | 直连 | 各海外游戏分类中标记为中国大陆直连的商店/品牌站点等条目（非下载分类的补充） |
-| 5 | `geosite-category-games-cn` | 直连 | 国内游戏平台：WeGame、TapTap、4399、哔哩哔哩游戏、米哈游国内站点等 |
+| 2 | `geosite-category-games@cn` | 直连 | 各海外游戏分类中标记为中国大陆直连的商店/品牌站点等条目；放在 Steam 代理规则之前，重叠域名也先直连 |
+| 3 | `geosite-category-games-cn` | 直连 | 国内游戏平台：WeGame、TapTap、4399、哔哩哔哩游戏、米哈游国内站点等；同样先于 Steam/海外平台代理规则 |
+| 4 | `geosite-steam@cn` | 直连 | Steam 专用的国内 CDN、Steam 中国等域名的显式优先规则 |
+| 5 | `geosite-steam` | 游戏平台 | Steam 商店/社区/登录/服务器等非下载域名；由 `游戏平台` 组决定最终出口 |
 | 6 | `geosite-category-games-!cn` | 游戏平台 | 海外游戏平台/服务：Steam、Epic、任天堂、PlayStation/索尼、Xbox/Bethesda、EA/Origin、Ubisoft、Blizzard/Activision、Riot、Rockstar/2K/Take-Two、GOG、itch.io、Humble Bundle、Wargaming、Nexon、Roblox、HoYoverse 国际站等 |
 
 判定原则：**专门的文件下载/补丁域名全部交给官方下载分类直连；商店、登录、账号、联机等平台服务交给 `游戏平台` 代理组**。之前 Steam 下载走代理，是因为内联规则的优先级压过了官方下载分类；现在把官方下载分类放在所有 Steam/游戏平台规则之前，不再需要逐条列 CDN。该规则集同时加入 DNS 直连解析列表，使用国内 DNS 返回真实 IP。

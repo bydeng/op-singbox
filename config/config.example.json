@@ -702,20 +702,20 @@
         "outbound": "直连"
       },
       {
-        "rule_set": "geosite-steam@cn",
-        "outbound": "直连"
-      },
-      {
-        "rule_set": "geosite-steam",
-        "outbound": "游戏平台"
-      },
-      {
         "rule_set": "geosite-category-games@cn",
         "outbound": "直连"
       },
       {
         "rule_set": "geosite-category-games-cn",
         "outbound": "直连"
+      },
+      {
+        "rule_set": "geosite-steam@cn",
+        "outbound": "直连"
+      },
+      {
+        "rule_set": "geosite-steam",
+        "outbound": "游戏平台"
       },
       {
         "rule_set": "geosite-category-games-!cn",
