@@ -25,7 +25,6 @@ CONFIG_DEPLOYED=0
 WORK_DIR=""
 BACKUP_DIR=""
 ROLLBACK_ARMED=0
-HONK_TOUCHED=0
 WAS_RUNNING=0
 WAS_ENABLED=0
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -265,10 +264,6 @@ rollback_snapshot() {
 	if [ -f "$BACKUP_DIR/state.env" ]; then
 		# shellcheck disable=SC1091
 		. "$BACKUP_DIR/state.env"
-		if [ "${HONK_PRESENT:-0}" = 1 ] && [ -x /etc/init.d/honk ]; then
-			if [ "${HONK_WAS_ENABLED:-0}" = 1 ]; then /etc/init.d/honk enable >/dev/null 2>&1; else /etc/init.d/honk disable >/dev/null 2>&1; fi
-			if [ "${HONK_WAS_RUNNING:-0}" = 1 ]; then /etc/init.d/honk start >/dev/null 2>&1; fi
-		fi
 		if [ "${WAS_RUNNING:-0}" = 1 ] && [ -x "$SB_INIT" ]; then
 			"$SB_INIT" start >/dev/null 2>&1
 		fi
@@ -435,25 +430,6 @@ stop_old_service_if_running() {
 	fi
 }
 
-disable_honk_if_present() {
-	local h_init="/etc/init.d/honk"
-	[ -x "$h_init" ] || return 0
-	HONK_TOUCHED=1
-	HONK_PRESENT=1
-	if pidof honk-core >/dev/null 2>&1; then HONK_WAS_RUNNING=1; else HONK_WAS_RUNNING=0; fi
-	if "$h_init" enabled >/dev/null 2>&1; then HONK_WAS_ENABLED=1; else HONK_WAS_ENABLED=0; fi
-	printf 'HONK_PRESENT=%s\nHONK_WAS_RUNNING=%s\nHONK_WAS_ENABLED=%s\n' "$HONK_PRESENT" "$HONK_WAS_RUNNING" "$HONK_WAS_ENABLED" >> "$BACKUP_DIR/state.env"
-	say "检测到 honk：停止并禁用（备份与配置保留）"
-	"$h_init" stop >/dev/null 2>&1 || true
-	local n=0
-	while pidof honk-core >/dev/null 2>&1 && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
-	if command -v uci >/dev/null 2>&1 && uci -q get honk.config >/dev/null 2>&1; then
-		uci -q set honk.config.enabled='0' || true
-		uci -q commit honk || true
-	fi
-	"$h_init" disable >/dev/null 2>&1 || true
-}
-
 strip_old_style() {
 	awk '
 	BEGIN { open_tag="<style id=\"sing-box-policy-icons\">"; close_tag="</style>"; olen=length(open_tag); clen=length(close_tag); skip=0 }
@@ -602,12 +578,9 @@ do_full() {
 	snapshot_path "$LUCI_CTL" "singbox-ctl"
 	snapshot_path "$LUCI_MENU" "luci-menu.json"
 	snapshot_path "$LUCI_ACL" "luci-acl.json"
-	if [ -f /etc/config/honk ]; then snapshot_path "/etc/config/honk" "honk.config"; fi
-
 	if [ -x "$SB_INIT" ] && "$SB_INIT" enabled >/dev/null 2>&1; then WAS_ENABLED=1; else WAS_ENABLED=0; fi
 	if pidof sing-box >/dev/null 2>&1; then WAS_RUNNING=1; else WAS_RUNNING=0; fi
-	HONK_PRESENT=0; HONK_WAS_RUNNING=0; HONK_WAS_ENABLED=0
-	printf 'WAS_RUNNING=%s\nWAS_ENABLED=%s\nHONK_PRESENT=0\nHONK_WAS_RUNNING=0\nHONK_WAS_ENABLED=0\n' "$WAS_RUNNING" "$WAS_ENABLED" > "$BACKUP_DIR/state.env"
+	printf 'WAS_RUNNING=%s\nWAS_ENABLED=%s\n' "$WAS_RUNNING" "$WAS_ENABLED" > "$BACKUP_DIR/state.env"
 
 	ensure_dependencies
 	download_binary
@@ -619,7 +592,6 @@ do_full() {
 		"$WORK_DIR/new-binary/sing-box" check -c "$SINGBOX_DIR/config.json" >/dev/null 2>&1 || die "现有配置未通过 sing-box check，已终止，不改动当前服务"
 	fi
 	stop_old_service_if_running
-	disable_honk_if_present
 
 	prepare_singbox_dir
 	install_full_files
