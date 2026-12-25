@@ -1,4 +1,5 @@
 {
+  "providers": [],
   "$schema": "./schema.json",
   "dns": {
     "servers": [
@@ -868,6 +869,5 @@
     "disabled": false,
     "level": "info",
     "timestamp": true
-  },
-  "providers": []
+  }
 }

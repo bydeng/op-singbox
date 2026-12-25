@@ -581,6 +581,21 @@ prompt_for_subscription() {
 	die "未输入有效的订阅 URL，安装已中止"
 }
 
+ensure_providers_first() {
+	# Keep the operator-facing provider list at the very top of config.json.
+	# JSON object order has no semantic effect; this only rewrites key order.
+	local cfg="$1" first tmp
+	[ -f "$cfg" ] || return 0
+	jq -e 'type == "object" and has("providers")' "$cfg" >/dev/null 2>&1 || return 0
+	first=$(jq -r 'keys_unsorted[0]' "$cfg" 2>/dev/null || true)
+	if [ "$first" = "providers" ]; then return 0; fi
+	tmp="${cfg}.providers-first.$$"
+	jq '{providers: .providers} + del(.providers)' "$cfg" > "$tmp" || { rm -f "$tmp"; die "调整 providers 字段顺序失败"; }
+	chmod 0600 "$tmp" || { rm -f "$tmp"; die "设置配置权限失败"; }
+	mv -f "$tmp" "$cfg" || { rm -f "$tmp"; die "保存 providers 字段顺序失败"; }
+	say "配置字段顺序已调整：providers 置顶（配置内容与行为不变）"
+}
+
 prepare_singbox_dir() {
 	mkdir -p "$SINGBOX_DIR" || die "无法创建 $SINGBOX_DIR"
 	if [ -n "$CONFIG_PACKAGE" ]; then
@@ -602,6 +617,7 @@ prepare_singbox_dir() {
 			say "OpenWrt 首次安装：请稍后进入 LuCI → 服务 → sing-box → 添加订阅；添加后手动启动服务"
 		fi
 	fi
+	ensure_providers_first "$SINGBOX_DIR/config.json"
 
 	# Base static UIs are only installed when absent. Existing (possibly newer
 	# upstream-updated) Yacd/dashboard installations are never overwritten.

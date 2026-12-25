@@ -141,6 +141,8 @@ tar -czf op-singbox-private.tar.gz -C /etc/singbox .
 
 初始配置的 29 组策略、所有地区手动/自动组、功能组、哔哩哔哩分流与 FakeIP、GLOBAL 排序全部保留。真实订阅 URL、token、API secret 永远不会进入公开仓库。
 
+`config.json` 的顶层字段顺序以 `providers` 开头，便于打开配置后直接看到/编辑订阅列表。已有配置若 `providers` 不在最前，全量安装会仅调整 JSON 键顺序并原子写回；配置内容、行为、策略组和缓存不变。
+
 ## 默认安装的组件
 
 | 路径 | 说明 |

@@ -51,10 +51,12 @@ grep -q 'yacd-update)' install.sh || fail "missing yacd-update mode"
 # Fresh config has empty provider arrays only; it must not contain a hidden
 # direct fallback that could win URLTest after a subscription is imported.
 [ "$(grep -c '"providers": \[\]' config/config.example.json || true)" = 17 ] || fail "starter config must have empty providers on root + 16 provider groups"
+head -n 5 config/config.example.json | grep -q '"providers": \[\]' || fail "providers must be the first top-level field"
 if grep -q 'bootstrap-direct' config/config.example.json install.sh assets/luci/main.js; then fail "bootstrap fallback must not be present"; fi
 [ -s config/config.example.json ] || fail "starter config missing"
 grep -q 'OP_SINGBOX_API_SECRET' install.sh || fail "missing install-time API secret input"
 grep -q 'WAIT_FOR_SUBSCRIPTION=1' install.sh || fail "missing manual-start state for fresh OpenWrt"
+grep -q 'ensure_providers_first' install.sh || fail "providers-first migration missing"
 
 # Multi-NIC/multi-subnet coverage must stay interface-agnostic.
 grep -q '"auto_route": true' config/config.example.json || fail "TUN auto_route missing"
