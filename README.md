@@ -135,7 +135,7 @@ sudo journalctl -u sing-box -f
 
 全新安装时 Yacd 由现有配置的 Clash API 外部界面提供，通常为 `http://<服务器IP>:9095/ui/`（具体端口以私有配置为准）。Yacd 的图标恢复、Yacd 更新模式在 Debian/Ubuntu 上与 OpenWrt 完全相同。随后可使用 `systemctl enable --now sing-box`、`systemctl disable --now sing-box` 管理。
 
-Debian/Ubuntu 全新安装且未给 `--config` 时，脚本会依次在终端提示输入 **API secret**（至少 8 位，两种 API 共用，不回显）和 **订阅 URL**（必填，不回显、不打印到日志）；随后自动写入 provider、校验、启用并启动 sing-box。非交互安装必须设置 `SINGBOX_INSTALL_API_SECRET` 与 `SINGBOX_INSTALL_SUBSCRIPTION_URL`，或直接用 `--config` 导入完整私有配置包。
+Debian/Ubuntu 全新安装且未给 `--config` 时，脚本会依次在终端提示输入 **API secret**（任意非空字符，两种 API 共用，不回显）和 **订阅 URL**（必填，不回显、不打印到日志）；随后自动写入 provider、校验、启用并启动 sing-box。非交互安装必须设置 `SINGBOX_INSTALL_API_SECRET` 与 `SINGBOX_INSTALL_SUBSCRIPTION_URL`，或直接用 `--config` 导入完整私有配置包。
 
 ## 全量安装时配置怎么处理
 
@@ -167,7 +167,7 @@ tar -czf singbox-install-private.tar.gz -C /etc/singbox .
 - 保留 29 个策略组、rules、DNS/FakeIP、分流等完整结构
 - 删除真实订阅与 providers 配置：`providers: []`，各组原来的 `providers` 引用保留为空数组，便于 LuCI 继续追加
 - **不存在直连回退或隐藏 outbound**；没有订阅时配置只是结构完整，不会自动启动
-- 安装时提示输入 API secret（至少 8 位、不回显），同一个值写入 `services[].secret` 和 `experimental.clash_api.secret`
+- 安装时提示输入 API secret（任意非空字符、不回显，不做长度/字符种类限制），同一个值写入 `services[].secret` 和 `experimental.clash_api.secret`
 - 非交互安装可用 `SINGBOX_INSTALL_API_SECRET` 提供；全新安装未提供 secret 时会明确报错，不会使用弱默认值或公开占位符
 - 模板文件仍放在 `/etc/singbox/config.example.json` 供参考，但不会拿占位符当实际 secret
 

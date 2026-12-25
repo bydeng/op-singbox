@@ -93,7 +93,7 @@ singbox-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键
   SINGBOX_INSTALL_MODE=full|yacd|yacd-update|rules|proxy
                                 适合 wget|sh 管道方式（非交互）
   SINGBOX_INSTALL_CONFIG=<路径>      等同 --config
-  SINGBOX_INSTALL_API_SECRET=<值>    全新配置的 API secret（至少 8 位；也可交互输入）
+  SINGBOX_INSTALL_API_SECRET=<值>    全新配置的 API secret（任意非空值；也可交互输入）
   SINGBOX_INSTALL_SUBSCRIPTION_URL=<URL>
                                 Debian/Ubuntu 全新安装必填订阅地址（也可交互输入）
   SINGBOX_VERSION=<版本>        等同 --version
@@ -752,26 +752,25 @@ prompt_for_api_secret() {
 	API_SECRET="${SINGBOX_INSTALL_API_SECRET:-${OP_SINGBOX_API_SECRET:-}}"
 	local attempts=0
 	if [ -n "$API_SECRET" ]; then
-		[ "${#API_SECRET}" -ge 8 ] || die "SINGBOX_INSTALL_API_SECRET 至少需要 8 个字符"
 		return 0
 	fi
 	if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
-		die "全新安装需要 API secret：交互运行会提示输入，非交互请设置 SINGBOX_INSTALL_API_SECRET（至少 8 位）"
+		die "全新安装需要 API secret：交互运行会提示输入，非交互请设置 SINGBOX_INSTALL_API_SECRET（任意非空值）"
 	fi
 	while [ "$attempts" -lt 3 ]; do
 		attempts=$((attempts + 1))
-		printf '\n[singbox-install] 全新安装：请设置 API secret（9090/9095 API 共用，至少 8 位，输入不回显）\n' > /dev/tty
+		printf '\n[singbox-install] 全新安装：请设置 API secret（9090/9095 API 共用，任意非空字符，输入不回显）\n' > /dev/tty
 		printf 'API secret: ' > /dev/tty
 		read_masked_tty
-		if [ "${#MASKED_VALUE}" -ge 8 ]; then
+		if [ -n "$MASKED_VALUE" ]; then
 			API_SECRET="$MASKED_VALUE"
 			MASKED_VALUE=""
 			return 0
 		fi
 		MASKED_VALUE=""
-		warn "API secret 至少需要 8 个字符，请重试"
+		warn "API secret 不能为空，请重试"
 	done
-	die "未设置有效的 API secret，安装已中止"
+	die "未设置非空 API secret，安装已中止"
 }
 
 prompt_for_subscription() {
