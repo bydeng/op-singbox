@@ -40,6 +40,7 @@ grep -A1 '"tag": "Google"' assets/yacd/group-icons.json | grep -q '"icon": "Goog
 grep -A1 '"tag": "哔哩哔哩"' assets/yacd/group-icons.json | grep -q '"icon": "bilibili.png"' || fail "Bilibili mapping"
 grep -A1 '"tag": "游戏平台"' assets/yacd/group-icons.json | grep -q '"icon": "Steam.png"' || fail "game-platform icon mapping"
 if grep -q '"tag": "Steam"' assets/yacd/group-icons.json; then fail "legacy Steam group mapping must be merged into game-platform group"; fi
+if grep -q 'geosite-steam' config/config.example.json; then fail "legacy Steam geosite entries must be removed"; fi
 
 # Keep both the legacy Yacd CSS-module selector and the current upstream
 # Tailwind card-header selector for every mapped group.
