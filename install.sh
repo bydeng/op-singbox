@@ -8,6 +8,9 @@ REPO_SLUG="${OP_SINGBOX_REPO:-bydeng/op-singbox}"
 REPO_BRANCH="${OP_SINGBOX_BRANCH:-main}"
 REPO_URL_ARCHIVE="https://codeload.github.com/${REPO_SLUG}/tar.gz/refs/heads/${REPO_BRANCH}"
 RELEASE_REPO="reF1nd/sing-box-releases"
+YACD_REPO="${OP_YACD_REPO:-MetaCubeX/Yacd}"
+YACD_REF="${OP_YACD_REF:-gh-pages}"
+YACD_URL_ARCHIVE="https://codeload.github.com/${YACD_REPO}/tar.gz/refs/heads/${YACD_REF}"
 
 SINGBOX_DIR="/etc/singbox"
 SB_BIN="/usr/local/bin/sing-box"
@@ -24,6 +27,7 @@ CONFIG_PACKAGE="${OP_SINGBOX_CONFIG:-}"
 CONFIG_DEPLOYED=0
 WORK_DIR=""
 BACKUP_DIR=""
+YACD_STAGE=""
 ROLLBACK_ARMED=0
 WAS_RUNNING=0
 WAS_ENABLED=0
@@ -42,20 +46,24 @@ op-singbox - 通用 OpenWrt 25.x sing-box (reF1nd) 一键安装器
   sh install.sh                 交互式选择模式
   sh install.sh full            全量安装/更新（默认版本 1.14.6-reF1nd）
   sh install.sh yacd            仅注入/恢复 Yacd 策略组图标
+  sh install.sh yacd-update     更新 Yacd 到上游 gh-pages 最新构建并恢复图标
 
 选项:
-  --mode full|yacd              同一作用（可与 install.sh 后直接跟模式）
+  --mode full|yacd|yacd-update  同一作用（可与 install.sh 后直接跟模式）
   --version <版本>              指定 reF1nd 版本，默认 1.14.6-reF1nd
   --config <目录|tar.gz包>      全量安装时导入私有配置包（含 config.json、
                                 sub.json 等；真实凭据不会进入本项目）
   --help                        显示本帮助
 
 环境变量:
-  OP_SINGBOX_MODE=full|yacd     适合 wget|sh 管道方式（非交互）
+  OP_SINGBOX_MODE=full|yacd|yacd-update
+                                适合 wget|sh 管道方式（非交互）
   OP_SINGBOX_CONFIG=<路径>      等同 --config
   SINGBOX_VERSION=<版本>        等同 --version
   SINGBOX_SHA256=<sha256>       非默认版本时提供对应 .tar.gz 的 SHA256
   OP_SINGBOX_REPO=<owner/repo>  仓库位置覆盖（默认 bydeng/op-singbox）
+  OP_YACD_REPO=<owner/repo>     Yacd 上游（默认 MetaCubeX/Yacd）
+  OP_YACD_REF=<分支/标签>       Yacd 上游构建（默认 gh-pages）
 
 支持: OpenWrt/ImmortalWrt 25.x；uname -m = x86_64 或 aarch64。
 必须以 root 在目标路由器本地运行。推荐先保存脚本再运行：
@@ -81,10 +89,27 @@ fetch_file() {
 	[ -s "$dest" ]
 }
 
+fetch_with_mirror() {
+	# fetch_with_mirror <url> <destination> <label>
+	local url="$1" dest="$2" label="${3:-下载内容}"
+	if fetch_file "$url" "$dest"; then return 0; fi
+	local mirror_prefix="${OP_SINGBOX_MIRROR-https://gh-proxy.com/}"
+	[ -n "$mirror_prefix" ] || return 1
+	case "$mirror_prefix" in
+		*/) ;;
+		*) mirror_prefix="${mirror_prefix}/" ;;
+	esac
+	warn "GitHub 直连下载失败，尝试镜像：${mirror_prefix}"
+	fetch_file "${mirror_prefix}${url}" "$dest" || {
+		warn "${label}下载失败（直连与镜像均失败）"
+		return 1
+	}
+}
+
 parse_args() {
 	while [ $# -gt 0 ]; do
 		case "$1" in
-			full|yacd)
+			full|yacd|yacd-update|update-yacd)
 				[ -z "$MODE" ] || die "模式重复指定"
 				MODE="$1"; shift ;;
 			--mode)
@@ -110,10 +135,11 @@ parse_args() {
 				warn "未知参数：$1"; usage; exit 2 ;;
 		esac
 	done
-	[ -n "$MODE" ] || [ "${OP_SINGBOX_HELP:-0}" = 0 ] || { usage; exit 0; }
-	if [ -n "$MODE" ] && [ "$MODE" != "full" ] && [ "$MODE" != "yacd" ]; then
-		die "未知模式：$MODE（仅支持 full 或 yacd）"
-	fi
+	if [ "$MODE" = "update-yacd" ]; then MODE="yacd-update"; fi
+	case "$MODE" in
+		""|full|yacd|yacd-update) ;;
+		*) die "未知模式：$MODE（仅支持 full、yacd 或 yacd-update）" ;;
+	esac
 	SINGBOX_VERSION="${SINGBOX_VERSION#v}"
 }
 
@@ -151,6 +177,7 @@ cleanup() {
 		warn "安装失败，正在从 $BACKUP_DIR 回滚..."
 		rollback_snapshot || warn "自动回滚存在错误，请检查 $BACKUP_DIR"
 	fi
+	[ -n "$YACD_STAGE" ] && rm -rf "$YACD_STAGE"
 	[ -n "$WORK_DIR" ] && rm -rf "$WORK_DIR"
 	exit "$rc"
 }
@@ -161,18 +188,20 @@ trap 'exit 129' HUP
 
 choose_mode() {
 	if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
-		die "非交互环境请指定 full 或 yacd，例如：sh install.sh full"
+		die "非交互环境请指定 full、yacd 或 yacd-update，例如：sh install.sh full"
 	fi
 	printf '\n===== op-singbox =====\n'
 	printf '  1) 全量安装 / 更新 sing-box + 配置结构 + LuCI + Yacd 图标\n'
 	printf '  2) 仅注入 / 恢复 Yacd 策略组图标（不动 sing-box 配置和进程）\n'
+	printf '  3) 更新 Yacd 到上游最新构建，并自动恢复策略组图标\n'
 	printf '  0) 退出\n'
-	printf '请选择 [0-2]: '
+	printf '请选择 [0-3]: '
 	local choice=""
 	if [ -r /dev/tty ]; then read -r choice < /dev/tty || true; else read -r choice || true; fi
 	case "$choice" in
 		1) MODE=full ;;
 		2) MODE=yacd ;;
+		3) MODE=yacd-update ;;
 		0|"") exit 0 ;;
 		*) die "无效选择：$choice" ;;
 	esac
@@ -244,13 +273,18 @@ snapshot_path() {
 rollback_snapshot() {
 	set +e
 	local kind src name
-	[ -x "$SB_INIT" ] && "$SB_INIT" stop >/dev/null 2>&1
-	if command -v pidof >/dev/null 2>&1 && pidof sing-box >/dev/null 2>&1; then
-		local pids
-		pids=$(pidof sing-box)
-		# Only stop processes during rollback of the service we just installed.
-		kill $pids >/dev/null 2>&1
-		sleep 1
+	# Full-install snapshots own a state.env and may need to stop the new
+	# service before restoring the old binary. Yacd-only snapshots never touch
+	# sing-box, so a failed UI update must keep the live service untouched.
+	if [ -f "$BACKUP_DIR/state.env" ]; then
+		[ -x "$SB_INIT" ] && "$SB_INIT" stop >/dev/null 2>&1
+		if command -v pidof >/dev/null 2>&1 && pidof sing-box >/dev/null 2>&1; then
+			local pids
+			pids=$(pidof sing-box)
+			# Only stop processes during rollback of the service we just installed.
+			kill $pids >/dev/null 2>&1
+			sleep 1
+		fi
 	fi
 	while IFS='|' read -r kind src name; do
 		[ -n "$src" ] || continue
@@ -311,16 +345,7 @@ download_binary() {
 	expected=$(checksum_for_version)
 	[ -n "$expected" ] || die "缺少 ${SINGBOX_VERSION} 的 SHA256，未下载"
 	say "下载 sing-box ${SINGBOX_VERSION}（${ARCH} musl）"
-	if ! fetch_file "$url" "$archive"; then
-		local mirror_prefix="${OP_SINGBOX_MIRROR-https://gh-proxy.com/}"
-		[ -n "$mirror_prefix" ] || die "sing-box 下载失败：$url"
-		case "$mirror_prefix" in
-			*/) ;;
-			*) mirror_prefix="${mirror_prefix}/" ;;
-		esac
-		warn "GitHub 直连下载失败，尝试镜像：${mirror_prefix}"
-		fetch_file "${mirror_prefix}${url}" "$archive" || die "sing-box 下载失败（直连与镜像均失败）：$url"
-	fi
+	fetch_with_mirror "$url" "$archive" "sing-box " || die "sing-box 下载失败：$url"
 	actual=$(sha256sum "$archive" | awk '{print $1}')
 	[ "$actual" = "$expected" ] || die "SHA256 校验失败：期望 $expected，实际 $actual"
 	say "SHA256 校验通过：$actual"
@@ -482,14 +507,19 @@ inject_yacd() {
 	[ -f "$yacd/index.html" ] || die "未找到 $yacd/index.html，无法注入 Yacd 图标"
 	[ -f "$css" ] || die "缺少图标样式：$css"
 	[ -d "$icons" ] || die "缺少图标目录：$icons"
-	# The selectors intentionally rely on these stable class-name prefixes.
-	local js found_header=0 found_name=0
+	# Legacy Yacd builds use CSS-module prefixes (_cardHeader_/_name_).
+	# Current MetaCubeX/Yacd gh-pages builds use a Tailwind
+	# "group/card-header" element whose first span carries title=<group>.
+	local js found_header=0 found_name=0 found_tailwind=0
 	for js in "$yacd"/assets/*.js; do
 		[ -f "$js" ] || continue
 		grep -q '_cardHeader_' "$js" && found_header=1
 		grep -q '_name_' "$js" && found_name=1
+		grep -q 'group/card-header' "$js" && found_tailwind=1
 	done
-	[ "$found_header" = 1 ] && [ "$found_name" = 1 ] || die "当前 Yacd 结构与图标选择器不匹配；已中止，未改动 index.html"
+	if ! { [ "$found_header" = 1 ] && [ "$found_name" = 1 ]; } && [ "$found_tailwind" != 1 ]; then
+		die "当前 Yacd 结构与图标选择器不匹配；已中止，未改动 index.html"
+	fi
 
 	mkdir -p "$yacd/assets/policy-icons" || die "无法创建图标目录"
 	cp -f "$icons"/*.png "$yacd/assets/policy-icons/" || die "复制图标失败"
@@ -517,7 +547,23 @@ inject_yacd() {
 	[ "$(md5sum "$yacd/index.html" | awk '{print $1}')" = "$md5" ] || die "index.html 写入校验失败"
 	local count=0 icon
 	for icon in "$icons"/*.png; do [ -f "$icon" ] && count=$((count + 1)); done
-	say "Yacd 图标已注入：${count} 个 PNG / $(grep -c 'title="' "$new" || true) 条映射；index md5=$md5"
+	say "Yacd 图标已注入：${count} 个 PNG / $(grep -c 'background-image:' "$new" || true) 条映射；index md5=$md5"
+}
+
+download_yacd_archive() {
+	local archive="$WORK_DIR/yacd-upstream.tar.gz"
+	local list="$WORK_DIR/yacd-archive.list"
+	local extract="$WORK_DIR/yacd-extract" top
+	say "下载上游 Yacd（${YACD_REPO}@${YACD_REF}）"
+	fetch_with_mirror "$YACD_URL_ARCHIVE" "$archive" "Yacd " || die "Yacd 下载失败：$YACD_URL_ARCHIVE"
+	tar -tzf "$archive" > "$list" || die "无法读取 Yacd 更新包"
+	if grep -Eq '(^/|(^|/)\.\.($|/))' "$list"; then die "Yacd 更新包包含不安全路径"; fi
+	top=$(head -n 1 "$list" | cut -d/ -f1)
+	[ -n "$top" ] || die "Yacd 更新包为空"
+	mkdir -p "$extract" || die "无法创建 Yacd 解压目录"
+	tar -xzf "$archive" -C "$extract" || die "解压 Yacd 更新包失败"
+	YACD_NEW_SRC="$extract/$top"
+	[ -f "$YACD_NEW_SRC/index.html" ] && [ -d "$YACD_NEW_SRC/assets" ] || die "Yacd 更新包缺少 index.html 或 assets"
 }
 
 install_full_files() {
@@ -630,6 +676,34 @@ do_yacd() {
 	say "请刷新/重新打开 Yacd 页面。以后 Yacd 更新只需重新运行：sh install.sh yacd"
 }
 
+do_yacd_update() {
+	[ -z "$CONFIG_PACKAGE" ] || die "yacd-update 模式不接受 --config"
+	[ -d "$SINGBOX_DIR" ] || die "未找到 $SINGBOX_DIR，请先运行 full 安装"
+	prepare_workdir
+	init_backup
+	say "备份现有 Yacd 到 $BACKUP_DIR"
+	snapshot_path "$SINGBOX_DIR/ui" "yacd-before-update"
+	ROLLBACK_ARMED=1
+	download_yacd_archive
+
+	YACD_STAGE="$SINGBOX_DIR/.ui-yacd-new.$$"
+	rm -rf "$YACD_STAGE"
+	mkdir -p "$YACD_STAGE" || die "无法创建 Yacd 暂存目录"
+	cp -a "$YACD_NEW_SRC/." "$YACD_STAGE/" || die "准备新版 Yacd 失败"
+	# metacubexd is supplied separately from Yacd. Keep it when replacing the
+	# Yacd-managed root files with a fresh upstream gh-pages snapshot.
+	if [ -d "$SINGBOX_DIR/ui/metacubexd" ] && [ ! -e "$YACD_STAGE/metacubexd" ]; then
+		cp -a "$SINGBOX_DIR/ui/metacubexd" "$YACD_STAGE/metacubexd" || die "保留 metacubexd 失败"
+	fi
+	say "替换 Yacd 前端文件并恢复策略组图标..."
+	rm -rf "$SINGBOX_DIR/ui" || die "移除旧 Yacd 失败"
+	mv "$YACD_STAGE" "$SINGBOX_DIR/ui" || die "切换新版 Yacd 失败"
+	inject_yacd
+	ROLLBACK_ARMED=0
+	say "Yacd 更新完成，图标已自动恢复；sing-box 二进制、配置和运行状态均未改动。备份：$BACKUP_DIR"
+	say "请刷新/重新打开 Yacd 页面；旧版缓存顽固时清除该站点 Service Worker 后再刷新。"
+}
+
 # ---------- entry ----------
 parse_args "$@"
 require_root
@@ -639,5 +713,6 @@ bootstrap_if_needed "$@"
 case "$MODE" in
 	full) do_full ;;
 	yacd) do_yacd ;;
+	yacd-update) do_yacd_update ;;
 	*) die "无效模式：$MODE" ;;
 esac

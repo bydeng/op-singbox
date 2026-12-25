@@ -8,7 +8,7 @@
 - TUN 透明代理 + 混合代理的完整配置结构（providers、策略组、rules、DNS/FakeIP）
 - OpenWrt procd 服务、开机自启、重载、依赖检查
 - 自定义 LuCI 管理页 **luci-app-singbox**
-- Yacd 策略组图标注入，可在 Yacd 更新后单独恢复
+- Yacd 策略组图标注入，可在 Yacd 更新后单独恢复；也可一键更新 Yacd 到上游最新构建并自动恢复图标
 - 每日配置备份 crontab、sysctl 转发设置
 - 安装前备份、失败自动回滚、幂等重复运行
 
@@ -40,13 +40,17 @@ sh /tmp/op-singbox-install.sh
 
 1. **全量安装 / 更新**：sing-box 二进制、配置结构、依赖、procd 服务、LuCI、Yacd 图标、备份任务、sysctl。
 2. **仅修改 / 恢复 Yacd 图标**：只改 Yacd 静态前端，不动二进制、配置、订阅缓存和运行状态。
+3. **更新 Yacd**：从 `MetaCubeX/Yacd` 上游 `gh-pages` 拉取最新构建，备份并替换前端，自动重新注入策略组图标，不动 sing-box 配置和进程。
 
 非交互：
 
 ```sh
 sh install.sh full
 sh install.sh yacd
+sh install.sh yacd-update
 ```
+
+`update-yacd` 是 `yacd-update` 的等价别名。
 
 如果当前环境里脚本旁边没有 `assets/`，会自动从本仓库下载源码 tarball 后继续执行。
 非交互模式可通过环境变量传入（用于 `wget | sh`）：
@@ -124,6 +128,24 @@ sing-box 的 TUN 自动重定向还依赖系统 nftables 能力（当前 OpenWrt
 
 如果路由器直连 GitHub Release 较慢或超时，下载器会自动回退到 `https://gh-proxy.com/` 前缀镜像，并在下载后继续用固定的 SHA256 校验完整性。镜像仅作为传输通道，不能绕过校验。可用 `OP_SINGBOX_MIRROR=<前缀>` 覆盖，设为空字符串则禁用镜像回退。
 
+## 更新 Yacd
+
+```sh
+sh install.sh yacd-update
+# 等价：sh install.sh update-yacd
+```
+
+流程：
+
+- 从 `https://codeload.github.com/MetaCubeX/Yacd/tar.gz/refs/heads/gh-pages` 下载上游最新已构建静态前端（直连失败时沿用镜像回退）
+- 先完整备份现有 `/etc/singbox/ui` 到 `/root/op-singbox-backups/`
+- 用上游构建替换 Yacd 根文件与 `assets/`，保留单独的 `/etc/singbox/ui/metacubexd/`
+- 自动重新注入 29 个策略组图标，并重算 `sw.js` 的 `index.html` revision
+- **不修改** sing-box 二进制、`config.json`、`sub.json` 等缓存，不停止或重启 sing-box
+- 任一步失败（下载、解压、结构检查、图标注入）自动回滚整个 `ui` 目录
+
+可用环境变量覆盖上游：`OP_YACD_REPO=<owner/repo>`、`OP_YACD_REF=<分支或标签>`。更新后请刷新 Yacd；若仍看到旧界面，清除该站点的 Service Worker/站点缓存后再刷新。
+
 ## Yacd 图标注入
 
 ```sh
@@ -137,10 +159,13 @@ sh install.sh yacd
 - 在 `index.html` 的 `</head>` 前写入唯一一个 `<style id="sing-box-policy-icons">…</style>`，先移除旧同名块
 - 不依赖旧 Yacd 的 JS/CSS 文件名，也不覆盖它们
 - 注入后重新计算 `index.html` MD5，并更新 `sw.js` 里 `{"revision":"<md5>","url":"index.html"}` 的 revision
-- 检查 Yacd bundle 中的 `_cardHeader_` / `_name_` 类名前缀；不匹配就中止并回滚，避免刷坏面板
+- 同时兼容两种 Yacd DOM：
+  - 旧版 CSS Modules：`#app [class*="_cardHeader_"] > span[class*="_name_"][title="<策略组名>"]`
+  - 当前上游 Tailwind 构建：`#app [class*="group/card-header"] > span[title="<策略组名>"]`
+- 检查 bundle 中对应的类名标记；两种结构都无法识别时中止并回滚，避免刷坏面板
 - 幂等，可反复执行
 
-如果替换/更新 Yacd 导致图标消失，只需再跑一次 `sh install.sh yacd`。
+直接运行 `sh install.sh yacd-update` 可升级并自动恢复图标；如果只是手动替换了 Yacd 导致图标消失，再跑一次 `sh install.sh yacd` 即可恢复。
 
 策略组→图标严格映射见 [`assets/yacd/group-icons.json`](assets/yacd/group-icons.json)。29 个组、29 个图标：
 
@@ -154,7 +179,7 @@ sh install.sh yacd
 
 ## 备份、回滚与失败处理
 
-每次安装（全量或仅 Yacd）都会在 `/root/op-singbox-backups/` 创建带时间戳目录（权限 0700），其中 `manifest` 记录原始目标是否存在及备份文件名。
+每次安装（全量、仅 Yacd 图标或 Yacd 更新）都会在 `/root/op-singbox-backups/` 创建带时间戳目录（权限 0700），其中 `manifest` 记录原始目标是否存在及备份文件名。
 
 - 全量安装先下载、校验 SHA256、检查二进制版本；已有配置还会先用新二进制 `sing-box check`
 - 关键写操作开始后如果失败，EXIT trap 会恢复被替换的文件/目录并重启原来运行的服务
@@ -176,7 +201,7 @@ sh install.sh yacd
 B=/root/op-singbox-backups/<时间戳-PID>
 ```
 
-`manifest` 每行是 `状态|原路径|备份文件名`：`present` 时原文件/目录在 `files/<备份文件名>`，`absent` 表示安装前本来不存在。Yacd 单模式备份只包含 `index.html`、`sw.js`、`policy-icons/`，不要用 Yacd 模式备份去恢复整个 `/etc/singbox`。
+`manifest` 每行是 `状态|原路径|备份文件名`：`present` 时原文件/目录在 `files/<备份文件名>`，`absent` 表示安装前本来不存在。仅图标模式备份只包含 `index.html`、`sw.js`、`policy-icons/`，不要用它恢复整个 `/etc/singbox`。Yacd 更新模式备份的是完整 `ui` 目录；失败时脚本自动恢复它。
 
 如需彻底清理且无需回退：停止并禁用服务，删除 `/etc/singbox`、`/etc/init.d/sing-box`、二进制、LuCI 四个文件、备份脚本与 crontab 对应行、sysctl 文件；撤销 `rpcd`/cron 后重启相关服务。删除真实配置前请确认你有私有备份。
 
@@ -191,6 +216,7 @@ B=/root/op-singbox-backups/<时间戳-PID>
 
 - 已实际下载 reF1nd `1.14.6-reF1nd` 的 arm64/amd64 release 资产，压缩包 SHA256 与 GitHub digest 一致；arm64 二进制已运行验证，amd64 解压后的 ELF 头为 x86-64
 - 已在 OpenWrt 25.12.2 aarch64 实机验证现有部署的 LuCI、Yacd 图标注入模式及全量脚本幂等安装
+- 已在 OpenWrt 25.12.2 aarch64 实测 `yacd-update`：更新到 `MetaCubeX/Yacd` 上游 gh-pages 最新构建，新版 Tailwind DOM 中 29 个图标全部生效，`metacubexd` 保留，配置哈希与 sing-box PID 不变；连续运行 hash 稳定
 - x86_64 走同一段 POSIX Shell 逻辑，仅 sing-box 资产名/SHA256/架构检测不同；尚未在真实 x86_64 OpenWrt 设备上做整机实装
 
 ## 文件结构

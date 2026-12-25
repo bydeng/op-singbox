@@ -123,5 +123,11 @@
   "stylesheet": "assets/yacd/policy-icons.css",
   "selector": "#app [class*=\"_cardHeader_\"] > span[class*=\"_name_\"][title=\"<策略组名>\"]",
   "icon_size": "22px 22px",
-  "padding_left": "30px"
+  "padding_left": "30px",
+  "selectors": [
+    "#app [class*=\"_cardHeader_\"] > span[class*=\"_name_\"][title=\"<策略组名>\"]",
+    "#app [class*=\"group/card-header\"] > span[title=\"<策略组名>\"]"
+  ],
+  "selector_upstream_v0_9_plus": "#app [class*=\"group/card-header\"] > span[title=\"<策略组名>\"]",
+  "notes": "Legacy Yacd uses CSS-module prefixes _cardHeader_/_name_; current MetaCubeX/Yacd gh-pages uses Tailwind group/card-header markup. Both selector variants are emitted."
 }

@@ -28,6 +28,15 @@ grep -A1 '"tag": "美国自动"' assets/yacd/group-icons.json | grep -q '"icon":
 grep -A1 '"tag": "Google"' assets/yacd/group-icons.json | grep -q '"icon": "Google_Search.png"' || fail "Google mapping"
 grep -A1 '"tag": "哔哩哔哩"' assets/yacd/group-icons.json | grep -q '"icon": "bilibili.png"' || fail "Bilibili mapping"
 
+# Keep both the legacy Yacd CSS-module selector and the current upstream
+# Tailwind card-header selector for every mapped group.
+legacy_count=$(grep -c '\[class\*="_cardHeader_"\] > span\[class\*="_name_"\]' assets/yacd/policy-icons.css || true)
+tailwind_count=$(grep -c '\[class\*="group/card-header"\] > span\[title=' assets/yacd/policy-icons.css || true)
+[ "$legacy_count" = 29 ] || fail "expected 29 legacy selectors, got $legacy_count"
+[ "$tailwind_count" = 29 ] || fail "expected 29 Tailwind selectors, got $tailwind_count"
+grep -q 'YACD_URL_ARCHIVE' install.sh || fail "missing Yacd update source"
+grep -q 'yacd-update)' install.sh || fail "missing yacd-update mode"
+
 # A private config or cache must never be present.
 for forbidden in config/config.json config/sub.json config/xbsj.json config/cache.db; do
 	[ ! -e "$forbidden" ] || fail "private runtime file must not be in repo: $forbidden"
