@@ -261,14 +261,25 @@ choose_mode() {
 	if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
 		die "非交互环境请指定 full、yacd、yacd-update、rules 或 proxy，例如：sh install.sh full"
 	fi
-	printf '\n===== singbox-install =====\n'
-	printf '  1) 全量安装 / 更新 sing-box + 配置结构 + LuCI + Yacd 图标\n'
-	printf '  2) 仅注入 / 恢复 Yacd 策略组图标（不动 sing-box 配置和进程）\n'
-	printf '  3) 更新 Yacd 到上游最新构建，并自动恢复策略组图标\n'
-	printf '  4) 手动更新规则集（/tmp 下载校验后替换，不设定时任务）\n'
-	printf '  5) 添加代理（选择 GitHub 加速地址，应用到之后所有 GitHub 下载）\n'
-	printf '  0) 退出\n'
-	printf '请选择 [0-5]: '
+	printf '\n'
+	printf '\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
+	printf '  \033[1;37msingbox-install\033[0m  ·  sing-box 管理菜单\n'
+	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
+	printf '  \033[1;36m安装与更新\033[0m\n'
+	printf '   \033[1;32m1\033[0m  全量安装 / 更新       sing-box · 配置 · 服务 · 面板\n'
+	printf '   \033[1;32m2\033[0m  恢复 Yacd 图标       仅图标，不动配置与进程\n'
+	printf '   \033[1;32m3\033[0m  更新 Yacd 面板       上游最新构建 + 自动恢复图标\n'
+	printf '  \033[1;36m维护与设置\033[0m\n'
+	printf '   \033[1;32m4\033[0m  手动更新规则集       /tmp 校验后原子替换，不设定时\n'
+	printf '   \033[1;32m5\033[0m  添加代理             GitHub 下载加速（ddyb / ghp / 自定义）\n'
+	printf '   \033[1;32m0\033[0m  退出\n'
+	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
+	if [ -n "$PROXY_PREFIX" ]; then
+		printf '  GitHub 加速代理：\033[1;32m%s\033[0m\n' "$PROXY_PREFIX"
+	else
+		printf '  GitHub 加速代理：\033[2m未选择（默认下载）\033[0m\n'
+	fi
+	printf '\n  请选择 [0-5]: '
 	local choice=""
 	if [ -r /dev/tty ]; then read -r choice < /dev/tty || true; else read -r choice || true; fi
 	case "$choice" in
@@ -312,23 +323,30 @@ manage_proxy() {
 			done < "$PROXY_CUSTOM_FILE"
 		} | awk '!seen[$0]++' > "$list" || die "无法生成代理列表"
 		chmod 0600 "$list"
-		printf '\n===== GitHub 加速代理（添加代理）=====\n' > /dev/tty
+		printf '\n\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n' > /dev/tty
+		printf '  \033[1;37mGitHub 加速代理\033[0m  ·  添加代理\n' > /dev/tty
+		printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n' > /dev/tty
+		if [ -n "$PROXY_PREFIX" ]; then
+			printf '  当前生效：\033[1;32m%s\033[0m\n\n' "$PROXY_PREFIX" > /dev/tty
+		else
+			printf '  当前生效：\033[2m未选择（默认下载策略）\033[0m\n\n' > /dev/tty
+		fi
+		printf '  \033[1;36m可用代理\033[0m\n' > /dev/tty
 		i=0
 		while IFS= read -r p; do
 			i=$((i + 1))
-			mark=""
-			[ "$p" = "$PROXY_PREFIX" ] && mark="  ← 当前"
-			printf '  %s) %s%s\n' "$i" "$p" "$mark" > /dev/tty
+			if [ "$p" = "$PROXY_PREFIX" ]; then
+				printf '    \033[1;32m%s) %s  ← 当前\033[0m\n' "$i" "$p" > /dev/tty
+			else
+				printf '    %s) %s\n' "$i" "$p" > /dev/tty
+			fi
 		done < "$list"
-		printf '  a) 添加自定义代理地址\n' > /dev/tty
-		printf '  c) 清除 / 不使用加速代理\n' > /dev/tty
-		printf '  0) 返回\n' > /dev/tty
-		if [ -n "$PROXY_PREFIX" ]; then
-			printf '当前生效：%s（环境变量 SINGBOX_INSTALL_GITHUB_PROXY 可临时覆盖）\n' "$PROXY_PREFIX" > /dev/tty
-		else
-			printf '当前生效：未选择（使用默认下载策略）\n' > /dev/tty
-		fi
-		printf '请选择: ' > /dev/tty
+		printf '\n  \033[1;36m操作\033[0m\n' > /dev/tty
+		printf '    \033[1;32ma\033[0m) 添加自定义代理地址\n' > /dev/tty
+		printf '    \033[1;32mc\033[0m) 清除 / 不使用加速代理\n' > /dev/tty
+		printf '    \033[1;32m0\033[0m) 返回主菜单\n' > /dev/tty
+		printf '\n  \033[2m环境变量 SINGBOX_INSTALL_GITHUB_PROXY 可临时覆盖当前选择\033[0m\n' > /dev/tty
+		printf '  请选择: ' > /dev/tty
 		choice=""
 		IFS= read -r choice < /dev/tty || choice=""
 		case "$choice" in
