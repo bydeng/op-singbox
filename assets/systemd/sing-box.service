@@ -1,6 +1,6 @@
 [Unit]
-Description=sing-box reF1nd proxy service (op-singbox)
-Documentation=https://github.com/bydeng/op-singbox
+Description=sing-box reF1nd proxy service (singbox-install)
+Documentation=https://github.com/bydeng/singbox-install
 After=network-online.target
 Wants=network-online.target
 

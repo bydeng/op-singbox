@@ -1,7 +1,7 @@
 # Never commit private runtime data / credentials
 /private/
 *.private.tar.gz
-op-singbox-private*.tar.gz
+singbox-install-private*.tar.gz
 config/config.json
 config/sub.json
 config/xbsj.json

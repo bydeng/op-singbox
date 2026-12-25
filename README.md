@@ -1,4 +1,4 @@
-# op-singbox
+# singbox-install
 
 面向 **OpenWrt 25.x、Debian、Ubuntu（x86_64 / aarch64）** 的 sing-box **reF1nd** 通用一键安装器。
 
@@ -34,17 +34,17 @@
 把脚本保存到目标设备再运行（脚本需要 `assets/`，单独下载 raw 脚本时会自动下载仓库 tarball）：
 
 ```sh
-wget -O /tmp/op-singbox-install.sh \
-  https://raw.githubusercontent.com/bydeng/op-singbox/main/install.sh
-sh /tmp/op-singbox-install.sh
+wget -O /tmp/singbox-install.sh \
+  https://raw.githubusercontent.com/bydeng/singbox-install/main/install.sh
+sh /tmp/singbox-install.sh
 ```
 
 如果 `raw.githubusercontent.com` 返回 503 或连接超时，可改用镜像下载脚本（脚本内部的源码包和 sing-box 下载也带相同的镜像回退）：
 
 ```sh
-wget -O /tmp/op-singbox-install.sh \
-  'https://gh-proxy.com/https://raw.githubusercontent.com/bydeng/op-singbox/main/install.sh'
-sh /tmp/op-singbox-install.sh
+wget -O /tmp/singbox-install.sh \
+  'https://gh-proxy.com/https://raw.githubusercontent.com/bydeng/singbox-install/main/install.sh'
+sh /tmp/singbox-install.sh
 ```
 
 交互菜单：
@@ -67,8 +67,21 @@ sh install.sh yacd-update
 非交互模式可通过环境变量传入（用于 `wget | sh`）：
 
 ```sh
-OP_SINGBOX_MODE=yacd sh /tmp/op-singbox-install.sh
+SINGBOX_INSTALL_MODE=yacd sh /tmp/singbox-install.sh
 ```
+
+## 从旧名 op-singbox 升级
+
+项目及 GitHub 仓库已更名为 **singbox-install**，旧仓库 URL 由 GitHub 自动重定向。新版运行时路径同步更名：
+
+- 更新器：`/usr/libexec/singbox-install-update-rules`
+- 日志：`/var/log/singbox-install-rules-update.log`
+- 安装备份：`/root/singbox-install-backups`
+- Debian/Ubuntu cron：`/etc/cron.d/singbox-install-backup`、`/etc/cron.d/singbox-install-rules`
+
+环境变量使用 `SINGBOX_INSTALL_*` 前缀；旧版 `OP_SINGBOX_*` 环境变量仍作为兼容别名接受。
+
+在新版上运行一次 `full` 会自动添加新版 cron/更新器，并移除旧版更新器脚本、旧版规则更新 crontab 行及 Debian 旧 cron.d 文件。旧目录 `/root/op-singbox-backups` 中的历史备份会保留供你手动回退，不会删除或移动到新备份目录。
 
 ## Debian / Ubuntu 支持
 
@@ -80,8 +93,8 @@ Debian、Ubuntu 的 `full` 模式使用同一套 sing-box reF1nd 二进制、相
 | 启动前等待 WAN 默认路由 | `/usr/local/libexec/singbox-wait-wan`，最多 30 秒 |
 | 重载 | `systemctl reload sing-box` → HUP 主进程 |
 | 开机自启 | `systemctl enable sing-box` |
-| 配置备份 | `/etc/cron.d/op-singbox-backup`（每天 03:30，root） |
-| 规则更新 | `/etc/cron.d/op-singbox-rules`（每天 05:00，root） |
+| 配置备份 | `/etc/cron.d/singbox-install-backup`（每天 03:30，root） |
+| 规则更新 | `/etc/cron.d/singbox-install-rules`（每天 05:00，root） |
 | 依赖 | 用 `apt-get` 自动补装缺少的 `ca-certificates`、`curl`、`jq`、`iproute2`、`nftables`、`kmod`、`procps`、`cron` 等 |
 | 管理界面 | 不安装 LuCI（LuCI/rpcd 为 OpenWrt 专用）；使用 sing-box 内置 API 提供的 Yacd |
 
@@ -89,7 +102,7 @@ Debian、Ubuntu 的 `full` 模式使用同一套 sing-box reF1nd 二进制、相
 
 ```sh
 # Debian / Ubuntu
-sudo sh install.sh full --config /root/op-singbox-private.tar.gz
+sudo sh install.sh full --config /root/singbox-install-private.tar.gz
 sudo systemctl status sing-box
 sudo systemctl reload sing-box
 sudo journalctl -u sing-box -f
@@ -97,7 +110,7 @@ sudo journalctl -u sing-box -f
 
 全新安装时 Yacd 由现有配置的 Clash API 外部界面提供，通常为 `http://<服务器IP>:9095/ui/`（具体端口以私有配置为准）。Yacd 的图标恢复、Yacd 更新模式在 Debian/Ubuntu 上与 OpenWrt 完全相同。随后可使用 `systemctl enable --now sing-box`、`systemctl disable --now sing-box` 管理。
 
-Debian/Ubuntu 全新安装且未给 `--config` 时，脚本会依次在终端提示输入 **API secret**（至少 8 位，两种 API 共用，不回显）和 **订阅 URL**（必填，不回显、不打印到日志）；随后自动写入 provider、校验、启用并启动 sing-box。非交互安装必须设置 `OP_SINGBOX_API_SECRET` 与 `OP_SINGBOX_SUBSCRIPTION_URL`，或直接用 `--config` 导入完整私有配置包。
+Debian/Ubuntu 全新安装且未给 `--config` 时，脚本会依次在终端提示输入 **API secret**（至少 8 位，两种 API 共用，不回显）和 **订阅 URL**（必填，不回显、不打印到日志）；随后自动写入 provider、校验、启用并启动 sing-box。非交互安装必须设置 `SINGBOX_INSTALL_API_SECRET` 与 `SINGBOX_INSTALL_SUBSCRIPTION_URL`，或直接用 `--config` 导入完整私有配置包。
 
 ## 全量安装时配置怎么处理
 
@@ -110,14 +123,14 @@ Debian/Ubuntu 全新安装且未给 `--config` 时，脚本会依次在终端提
 ### 2. 全新设备，用 `--config` 导入私有配置包
 
 ```sh
-sh install.sh full --config /root/op-singbox-private.tar.gz
+sh install.sh full --config /root/singbox-install-private.tar.gz
 ```
 
 `--config` 可以是目录，也可以是 `.tar.gz`。包内应保留 `/etc/singbox` 的相对结构，例如：
 
 ```sh
-tar -czf op-singbox-private.tar.gz -C /etc/singbox .
-# 或者： tar -czf op-singbox-private.tar.gz -C /etc singbox
+tar -czf singbox-install-private.tar.gz -C /etc/singbox .
+# 或者： tar -czf singbox-install-private.tar.gz -C /etc singbox
 ```
 
 导入包会放到 `/etc/singbox/`，至少应含 `config.json`，建议一起带上 `sub.json`、`xbsj.json`、`cache.db` 等。脚本会校验归档路径，拒绝绝对路径或 `..`。
@@ -130,14 +143,14 @@ tar -czf op-singbox-private.tar.gz -C /etc/singbox .
 - 删除真实订阅与 providers 配置：`providers: []`，各组原来的 `providers` 引用保留为空数组，便于 LuCI 继续追加
 - **不存在直连回退或隐藏 outbound**；没有订阅时配置只是结构完整，不会自动启动
 - 安装时提示输入 API secret（至少 8 位、不回显），同一个值写入 `services[].secret` 和 `experimental.clash_api.secret`
-- 非交互安装可用 `OP_SINGBOX_API_SECRET` 提供；全新安装未提供 secret 时会明确报错，不会使用弱默认值或公开占位符
+- 非交互安装可用 `SINGBOX_INSTALL_API_SECRET` 提供；全新安装未提供 secret 时会明确报错，不会使用弱默认值或公开占位符
 - 模板文件仍放在 `/etc/singbox/config.example.json` 供参考，但不会拿占位符当实际 secret
 
 后续导入订阅：
 
 - **OpenWrt**：`full` 安装完成后**不启用、不启动** sing-box。打开 LuCI → 服务 → sing-box → **添加订阅**，填入 tag（默认 `sub`）和订阅 URL；保持默认勾选“将新订阅加入现有 providers 分组”，点击“添加并应用”。保存成功后，手动点击启动（并按需打开“开机自动启动”）。
 - **Debian / Ubuntu**：`full` 在全新安装时提示输入订阅 URL（必填，留空会重试，三次无效则中止并回滚）。输入后自动创建 tag 为 `sub` 的 provider，再执行 `sing-box check`、启用并启动服务。
-- Debian/Ubuntu 非交互安装可用 `OP_SINGBOX_SUBSCRIPTION_URL` 提供 URL；使用 `--config` 完整私有配置包时不再提示订阅和 API secret。
+- Debian/Ubuntu 非交互安装可用 `SINGBOX_INSTALL_SUBSCRIPTION_URL` 提供 URL；使用 `--config` 完整私有配置包时不再提示订阅和 API secret。
 
 初始配置的 29 组策略、所有地区手动/自动组、功能组、哔哩哔哩分流与 FakeIP、GLOBAL 排序全部保留。真实订阅 URL、token、API secret 永远不会进入公开仓库。
 
@@ -154,10 +167,10 @@ tar -czf op-singbox-private.tar.gz -C /etc/singbox .
 | `/usr/local/libexec/singbox-wait-wan` | systemd 等待默认路由的辅助脚本 |
 | `/etc/sysctl.d/99-singbox.conf` | IPv4/IPv6 forwarding |
 | `/etc/crontabs/root` | **OpenWrt** 每天 03:30 的配置备份任务 |
-| `/etc/cron.d/op-singbox-backup` | **Debian/Ubuntu** 每天 03:30 的配置备份任务（带 root 用户列） |
-| `/etc/cron.d/op-singbox-rules` | **Debian/Ubuntu** 每天 05:00 的规则集更新任务 |
+| `/etc/cron.d/singbox-install-backup` | **Debian/Ubuntu** 每天 03:30 的配置备份任务（带 root 用户列） |
+| `/etc/cron.d/singbox-install-rules` | **Debian/Ubuntu** 每天 05:00 的规则集更新任务 |
 | `/root/singbox_backup/backup.sh` | 备份 config、provider 缓存、规则缓存/来源清单、服务脚本，保留 30 天 |
-| `/usr/libexec/op-singbox-update-rules` | 规则集安全更新器（跨平台 POSIX sh，cron 调用） |
+| `/usr/libexec/singbox-install-update-rules` | 规则集安全更新器（跨平台 POSIX sh，cron 调用） |
 | `/etc/singbox/rules/` | 验证并原子替换后的本地规则缓存 |
 | `/etc/singbox/rules.sources.json` | 规则来源清单（URL、tag、格式），供每日更新使用 |
 | `/www/luci-static/resources/view/singbox/main.js` | **OpenWrt** LuCI 管理页 |
@@ -225,7 +238,7 @@ nft list table inet sing-box
 
 默认版本校验和来自 GitHub Release API 的 asset digest。`--version <版本>` / `SINGBOX_VERSION` 可覆盖版本；非默认版本需同时给 `SINGBOX_SHA256=<sha256>`。
 
-如果路由器直连 GitHub Release 较慢或超时，下载器会自动回退到 `https://gh-proxy.com/` 前缀镜像，并在下载后继续用固定的 SHA256 校验完整性。镜像仅作为传输通道，不能绕过校验。可用 `OP_SINGBOX_MIRROR=<前缀>` 覆盖，设为空字符串则禁用镜像回退。
+如果路由器直连 GitHub Release 较慢或超时，下载器会自动回退到 `https://gh-proxy.com/` 前缀镜像，并在下载后继续用固定的 SHA256 校验完整性。镜像仅作为传输通道，不能绕过校验。可用 `SINGBOX_INSTALL_MIRROR=<前缀>` 覆盖，设为空字符串则禁用镜像回退。
 
 ## 更新 Yacd
 
@@ -237,7 +250,7 @@ sh install.sh yacd-update
 流程：
 
 - 从 `https://codeload.github.com/MetaCubeX/Yacd/tar.gz/refs/heads/gh-pages` 下载上游最新已构建静态前端（直连失败时沿用镜像回退）
-- 先完整备份现有 `/etc/singbox/ui` 到 `/root/op-singbox-backups/`
+- 先完整备份现有 `/etc/singbox/ui` 到 `/root/singbox-install-backups/`
 - 用上游构建替换 Yacd 根文件与 `assets/`，保留单独的 `/etc/singbox/ui/metacubexd/`
 - 自动重新注入 29 个策略组图标，并重算 `sw.js` 的 `index.html` revision
 - **不修改** sing-box 二进制、`config.json`、`sub.json` 等缓存，不停止或重启 sing-box
@@ -253,7 +266,7 @@ sh install.sh yacd
 
 行为：
 
-- 备份现有 `ui/index.html`、`ui/sw.js`、`ui/assets/policy-icons/` 到 `/root/op-singbox-backups/`
+- 备份现有 `ui/index.html`、`ui/sw.js`、`ui/assets/policy-icons/` 到 `/root/singbox-install-backups/`
 - 只复制本地 PNG 到 `/etc/singbox/ui/assets/policy-icons/`
 - 在 `index.html` 的 `</head>` 前写入唯一一个 `<style id="sing-box-policy-icons">…</style>`，先移除旧同名块
 - 不依赖旧 Yacd 的 JS/CSS 文件名，也不覆盖它们
@@ -278,16 +291,16 @@ sh install.sh yacd
 
 ## 每日 05:00 更新规则集
 
-全量安装会安装 `/usr/libexec/op-singbox-update-rules`，并设置每天 **05:00** 执行：
+全量安装会安装 `/usr/libexec/singbox-install-update-rules`，并设置每天 **05:00** 执行：
 
 - OpenWrt：`/etc/crontabs/root` 中 `0 5 * * *`
-- Debian / Ubuntu：`/etc/cron.d/op-singbox-rules`
-- 日志：`/var/log/op-singbox-rules-update.log`
+- Debian / Ubuntu：`/etc/cron.d/singbox-install-rules`
+- 日志：`/var/log/singbox-install-rules-update.log`
 
 更新流程：
 
 1. 第一次运行时，从 `/etc/singbox/config.json` 的 `route.rule_set` 读取所有 `type: remote` 规则，包括 tag 数组和 `{tag}` URL 模板
-2. 下载全部规则到全新的 `/tmp/op-singbox-rules.<pid>/downloads/`，不写现有规则文件
+2. 下载全部规则到全新的 `/tmp/singbox-install-rules.<pid>/downloads/`，不写现有规则文件
 3. 用 `/tmp` 中的新规则生成临时配置，执行完整 `sing-box check`；任何下载/格式/校验失败都会退出并保留原配置、原规则和运行状态
 4. 全部通过后，才复制到同文件系统的暂存目录，再对每个规则文件做原子 `mv` 替换
 5. 首次成功后把 `route.rule_set` 从 remote 迁移为 local，路径为 `/etc/singbox/rules/{tag}.srs` 或 `.json`，来源 URL 保存到 `/etc/singbox/rules.sources.json`
@@ -302,15 +315,15 @@ sh install.sh yacd
 - 安装后也可以手动执行：
 
 ```sh
-/usr/libexec/op-singbox-update-rules
-tail -n 30 /var/log/op-singbox-rules-update.log
+/usr/libexec/singbox-install-update-rules
+tail -n 30 /var/log/singbox-install-rules-update.log
 ```
 
 每日配置备份同时包含 `config.json`、`rules/` 缓存与 `rules.sources.json`。
 
 ## 备份、回滚与失败处理
 
-每次安装（全量、仅 Yacd 图标或 Yacd 更新）都会在 `/root/op-singbox-backups/` 创建带时间戳目录（权限 0700），其中 `manifest` 记录原始目标是否存在及备份文件名。
+每次安装（全量、仅 Yacd 图标或 Yacd 更新）都会在 `/root/singbox-install-backups/` 创建带时间戳目录（权限 0700），其中 `manifest` 记录原始目标是否存在及备份文件名。
 
 - 全量安装先下载、校验 SHA256、检查二进制版本；已有配置还会先用新二进制 `sing-box check`
 - 关键写操作开始后如果失败，EXIT trap 会恢复被替换的文件/目录并重启原来运行的服务
@@ -329,22 +342,22 @@ tail -n 30 /var/log/op-singbox-rules-update.log
 然后按需删除/恢复安装的文件。若需要恢复到安装前，可从最近一次成功安装的备份目录手动恢复（先停止服务，再备份当前内容）：
 
 ```sh
-B=/root/op-singbox-backups/<时间戳-PID>
+B=/root/singbox-install-backups/<时间戳-PID>
 ```
 
 `manifest` 每行是 `状态|原路径|备份文件名`：`present` 时原文件/目录在 `files/<备份文件名>`，`absent` 表示安装前本来不存在。仅图标模式备份只包含 `index.html`、`sw.js`、`policy-icons/`，不要用它恢复整个 `/etc/singbox`。Yacd 更新模式备份的是完整 `ui` 目录；失败时脚本自动恢复它。
 
 如需彻底清理且无需回退：
 
-- **OpenWrt**：停止并禁用 `/etc/init.d/sing-box`，删除 `/etc/singbox`、procd 脚本、二进制、LuCI 四个文件、`/usr/libexec/op-singbox-update-rules`、备份脚本与 crontab 对应行、sysctl 文件；重启 rpcd/cron。
-- **Debian/Ubuntu**：`systemctl disable --now sing-box`，删除 `/etc/singbox`、`/etc/systemd/system/sing-box.service`、`/etc/systemd/system/multi-user.target.wants/sing-box.service`、`/usr/local/libexec/singbox-wait-wan`、`/usr/libexec/op-singbox-update-rules`、二进制、`/etc/cron.d/op-singbox-backup`、`/etc/cron.d/op-singbox-rules`、备份脚本、sysctl 文件，然后执行 `systemctl daemon-reload`。没有安装 LuCI/rpcd 文件。
+- **OpenWrt**：停止并禁用 `/etc/init.d/sing-box`，删除 `/etc/singbox`、procd 脚本、二进制、LuCI 四个文件、`/usr/libexec/singbox-install-update-rules`、备份脚本与 crontab 对应行、sysctl 文件；重启 rpcd/cron。
+- **Debian/Ubuntu**：`systemctl disable --now sing-box`，删除 `/etc/singbox`、`/etc/systemd/system/sing-box.service`、`/etc/systemd/system/multi-user.target.wants/sing-box.service`、`/usr/local/libexec/singbox-wait-wan`、`/usr/libexec/singbox-install-update-rules`、二进制、`/etc/cron.d/singbox-install-backup`、`/etc/cron.d/singbox-install-rules`、备份脚本、sysctl 文件，然后执行 `systemctl daemon-reload`。没有安装 LuCI/rpcd 文件。
 
 删除真实配置前请确认你有私有备份。
 
 ## 安全注意事项
 
 - 不要把 `/etc/singbox/config.json`、`sub.json`、`xbsj.json`、`cache.db`、真实订阅 URL、API secret、路由器密码提交到公开 Git 仓库
-- 不要把完整 `/root/op-singbox-backups` 上传到公开位置
+- 不要把完整 `/root/singbox-install-backups` 上传到公开位置
 - 默认 LuCI/Clash API 监听端口沿用当前配置，建议只在可信局域网使用，按需修改 secret；Debian/Ubuntu 对外网暴露 9090/9095 前请自行配置防火墙
 - 执行前建议确认目标系统的软件源可用、`/root` 有足够剩余空间（全量约需 180MB 以上临时/备份空间）
 
@@ -367,7 +380,7 @@ config/config.example.json      无订阅初始模板（安装时输入并写入
 assets/init/sing-box.init       OpenWrt procd 服务
 assets/systemd/                 Debian/Ubuntu systemd 服务与等待 WAN 辅助脚本
 assets/debian/                  Debian/Ubuntu cron.d 备份与规则更新任务
-assets/rules/op-singbox-update-rules  每日 05:00 规则更新的跨平台脚本
+assets/rules/singbox-install-update-rules  每日 05:00 规则更新的跨平台脚本
 assets/luci/                    LuCI 页面、helper、menu、ACL
 assets/backup/backup.sh         每日配置备份脚本
 assets/sysctl/99-singbox.conf   IPv4/IPv6 forwarding

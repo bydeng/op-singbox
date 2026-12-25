@@ -1,11 +1,11 @@
 #!/bin/sh
-# op-singbox installer - OpenWrt 25.x / x86_64 and aarch64 / sing-box reF1nd
+# singbox-install installer - OpenWrt 25.x / x86_64 and aarch64 / sing-box reF1nd
 # BusyBox ash compatible.
 set -eu
 
 VERSION_DEFAULT="1.14.6-reF1nd"
-REPO_SLUG="${OP_SINGBOX_REPO:-bydeng/op-singbox}"
-REPO_BRANCH="${OP_SINGBOX_BRANCH:-main}"
+REPO_SLUG="${SINGBOX_INSTALL_REPO:-${OP_SINGBOX_REPO:-bydeng/singbox-install}}"
+REPO_BRANCH="${SINGBOX_INSTALL_BRANCH:-${OP_SINGBOX_BRANCH:-main}}"
 REPO_URL_ARCHIVE="https://codeload.github.com/${REPO_SLUG}/tar.gz/refs/heads/${REPO_BRANCH}"
 RELEASE_REPO="reF1nd/sing-box-releases"
 YACD_REPO="${OP_YACD_REPO:-MetaCubeX/Yacd}"
@@ -19,14 +19,17 @@ SB_BIN="/usr/local/bin/sing-box"
 SB_INIT="/etc/init.d/sing-box"
 LUCI_BASE="/www/luci-static/resources/view/singbox"
 LUCI_CTL="/usr/libexec/singbox-ctl"
-RULES_UPDATER="/usr/libexec/op-singbox-update-rules"
+RULES_UPDATER="/usr/libexec/singbox-install-update-rules"
 LUCI_MENU="/usr/share/luci/menu.d/luci-app-singbox.json"
 LUCI_ACL="/usr/share/rpcd/acl.d/luci-app-singbox.json"
-BACKUP_ROOT="/root/op-singbox-backups"
+BACKUP_ROOT="/root/singbox-install-backups"
+# Compatibility paths from the earlier repository name. They are only read
+# for migration/cleanup and are never used for new installs.
+LEGACY_RULES_UPDATER="/usr/libexec/op-singbox-update-rules"
 
-MODE="${OP_SINGBOX_MODE:-}"
+MODE="${SINGBOX_INSTALL_MODE:-${OP_SINGBOX_MODE:-}}"
 SINGBOX_VERSION="${SINGBOX_VERSION:-$VERSION_DEFAULT}"
-CONFIG_PACKAGE="${OP_SINGBOX_CONFIG:-}"
+CONFIG_PACKAGE="${SINGBOX_INSTALL_CONFIG:-${OP_SINGBOX_CONFIG:-}}"
 CONFIG_DEPLOYED=0
 WAIT_FOR_SUBSCRIPTION=0
 API_SECRET=""
@@ -41,12 +44,12 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ASSET_DIR="$SCRIPT_DIR/assets"
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
-warn() { printf '\033[1;33m[op-singbox] WARNING:\033[0m %s\n' "$*" >&2; }
-die()  { printf '\033[1;31m[op-singbox] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+warn() { printf '\033[1;33m[singbox-install] WARNING:\033[0m %s\n' "$*" >&2; }
+die()  { printf '\033[1;31m[singbox-install] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
 	cat <<'EOF'
-op-singbox - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键安装器
+singbox-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键安装器
 
 用法:
   sh install.sh                 交互式选择模式
@@ -62,23 +65,24 @@ op-singbox - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键安�
   --help                        显示本帮助
 
 环境变量:
-  OP_SINGBOX_MODE=full|yacd|yacd-update
+  SINGBOX_INSTALL_MODE=full|yacd|yacd-update
                                 适合 wget|sh 管道方式（非交互）
-  OP_SINGBOX_CONFIG=<路径>      等同 --config
-  OP_SINGBOX_API_SECRET=<值>    全新配置的 API secret（至少 8 位；也可交互输入）
-  OP_SINGBOX_SUBSCRIPTION_URL=<URL>
+  SINGBOX_INSTALL_CONFIG=<路径>      等同 --config
+  SINGBOX_INSTALL_API_SECRET=<值>    全新配置的 API secret（至少 8 位；也可交互输入）
+  SINGBOX_INSTALL_SUBSCRIPTION_URL=<URL>
                                 Debian/Ubuntu 全新安装必填订阅地址（也可交互输入）
   SINGBOX_VERSION=<版本>        等同 --version
   SINGBOX_SHA256=<sha256>       非默认版本时提供对应 .tar.gz 的 SHA256
-  OP_SINGBOX_REPO=<owner/repo>  仓库位置覆盖（默认 bydeng/op-singbox）
+  SINGBOX_INSTALL_REPO=<owner/repo>  仓库位置覆盖（默认 bydeng/singbox-install）
   OP_YACD_REPO=<owner/repo>     Yacd 上游（默认 MetaCubeX/Yacd）
   OP_YACD_REF=<分支/标签>       Yacd 上游构建（默认 gh-pages）
+  旧版 OP_SINGBOX_* 环境变量仍作为兼容别名接受。
 
 支持: OpenWrt/ImmortalWrt 25.x、Debian、Ubuntu；uname -m = x86_64 或 aarch64。
       OpenWrt 使用 procd + LuCI；Debian/Ubuntu 使用 systemd + Yacd（无原生 LuCI）。
 必须以 root 在目标路由器本地运行。推荐先保存脚本再运行：
-  wget -O /tmp/op-singbox-install.sh https://raw.githubusercontent.com/bydeng/op-singbox/main/install.sh
-  sh /tmp/op-singbox-install.sh
+  wget -O /tmp/singbox-install.sh https://raw.githubusercontent.com/bydeng/singbox-install/main/install.sh
+  sh /tmp/singbox-install.sh
 EOF
 }
 
@@ -103,7 +107,12 @@ fetch_with_mirror() {
 	# fetch_with_mirror <url> <destination> <label>
 	local url="$1" dest="$2" label="${3:-下载内容}"
 	if fetch_file "$url" "$dest"; then return 0; fi
-	local mirror_prefix="${OP_SINGBOX_MIRROR-https://gh-proxy.com/}"
+	local mirror_prefix
+	if [ "${SINGBOX_INSTALL_MIRROR+x}" = x ]; then
+		mirror_prefix="$SINGBOX_INSTALL_MIRROR"
+	else
+		mirror_prefix="${OP_SINGBOX_MIRROR-https://gh-proxy.com/}"
+	fi
 	[ -n "$mirror_prefix" ] || return 1
 	case "$mirror_prefix" in
 		*/) ;;
@@ -155,24 +164,24 @@ parse_args() {
 
 bootstrap_if_needed() {
 	[ -f "$ASSET_DIR/init/sing-box.init" ] && return 0
-	[ "${OP_SINGBOX_BOOTSTRAPPED:-0}" = "1" ] && die "安装资源缺失：$ASSET_DIR"
+	[ "${SINGBOX_INSTALL_BOOTSTRAPPED:-0}" = "1" ] && die "安装资源缺失：$ASSET_DIR"
 	command -v tar >/dev/null 2>&1 || die "缺少 tar"
-	local tmp="/tmp/op-singbox-bootstrap.$$"
+	local tmp="/tmp/singbox-install-bootstrap.$$"
 	rm -rf "$tmp"
 	mkdir -p "$tmp" || die "无法创建临时目录"
 	say "未检测到本地资源，从 GitHub 下载 ${REPO_SLUG}（${REPO_BRANCH}）"
-	if ! fetch_with_mirror "$REPO_URL_ARCHIVE" "$tmp/repo.tar.gz" "op-singbox 源码"; then
+	if ! fetch_with_mirror "$REPO_URL_ARCHIVE" "$tmp/repo.tar.gz" "singbox-install 源码"; then
 		rm -rf "$tmp"
-		die "下载 op-singbox 资源失败，请检查网络或改用 git clone"
+		die "下载 singbox-install 资源失败，请检查网络或改用 git clone"
 	fi
 	if ! tar -xzf "$tmp/repo.tar.gz" -C "$tmp"; then
 		rm -rf "$tmp"
-		die "解压 op-singbox 资源失败"
+		die "解压 singbox-install 资源失败"
 	fi
 	local top
 	top=$(tar -tzf "$tmp/repo.tar.gz" | head -n 1 | cut -d/ -f1)
 	[ -n "$top" ] && [ -f "$tmp/$top/install.sh" ] || { rm -rf "$tmp"; die "资源包结构异常"; }
-	OP_SINGBOX_BOOTSTRAPPED=1 OP_SINGBOX_REPO="$REPO_SLUG" OP_SINGBOX_BRANCH="$REPO_BRANCH" \
+	SINGBOX_INSTALL_BOOTSTRAPPED=1 SINGBOX_INSTALL_REPO="$REPO_SLUG" SINGBOX_INSTALL_BRANCH="$REPO_BRANCH" \
 		sh "$tmp/$top/install.sh" "$@"
 	local rc=$?
 	rm -rf "$tmp"
@@ -200,7 +209,7 @@ choose_mode() {
 	if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
 		die "非交互环境请指定 full、yacd 或 yacd-update，例如：sh install.sh full"
 	fi
-	printf '\n===== op-singbox =====\n'
+	printf '\n===== singbox-install =====\n'
 	printf '  1) 全量安装 / 更新 sing-box + 配置结构 + LuCI + Yacd 图标\n'
 	printf '  2) 仅注入 / 恢复 Yacd 策略组图标（不动 sing-box 配置和进程）\n'
 	printf '  3) 更新 Yacd 到上游最新构建，并自动恢复策略组图标\n'
@@ -444,7 +453,7 @@ install_file() {
 	# install_file <source> <destination> <mode>
 	local src="$1" dest="$2" mode="$3" tmp
 	mkdir -p "$(dirname "$dest")" || die "无法创建目录：$(dirname "$dest")"
-	tmp="${dest}.op-singbox.$$"
+	tmp="${dest}.singbox-install.$$"
 	cp "$src" "$tmp" || die "写入失败：$dest"
 	chmod "$mode" "$tmp" || die "设置权限失败：$dest"
 	mv -f "$tmp" "$dest" || die "替换失败：$dest"
@@ -486,7 +495,7 @@ read_masked_tty() {
 create_starter_config() {
 	# Create a provider-free starter config using the operator-supplied API
 	# secret (the same value for the management API and Clash/Yacd API).
-	local dest="$1" secret="$2" tmp="${1}.op-singbox.$$"
+	local dest="$1" secret="$2" tmp="${1}.singbox-install.$$"
 	jq --arg secret "$secret" '
 		.services = ((.services // []) | map(if .type == "api" then .secret = $secret else . end))
 		| .experimental.clash_api.secret = $secret
@@ -499,7 +508,7 @@ create_starter_config() {
 import_subscription_url() {
 	# import_subscription_url <config.json> <subscription-url>
 	# Never echo the URL. Add provider "sub" to every empty providers array.
-	local cfg="$1" url="$2" tmp="${1}.op-singbox-sub.$$"
+	local cfg="$1" url="$2" tmp="${1}.singbox-install-sub.$$"
 	case "$url" in
 		http://*|https://*) ;;
 		*) return 1 ;;
@@ -527,18 +536,18 @@ import_subscription_url() {
 }
 
 prompt_for_api_secret() {
-	API_SECRET="${OP_SINGBOX_API_SECRET:-}"
+	API_SECRET="${SINGBOX_INSTALL_API_SECRET:-${OP_SINGBOX_API_SECRET:-}}"
 	local attempts=0
 	if [ -n "$API_SECRET" ]; then
-		[ "${#API_SECRET}" -ge 8 ] || die "OP_SINGBOX_API_SECRET 至少需要 8 个字符"
+		[ "${#API_SECRET}" -ge 8 ] || die "SINGBOX_INSTALL_API_SECRET 至少需要 8 个字符"
 		return 0
 	fi
 	if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
-		die "全新安装需要 API secret：交互运行会提示输入，非交互请设置 OP_SINGBOX_API_SECRET（至少 8 位）"
+		die "全新安装需要 API secret：交互运行会提示输入，非交互请设置 SINGBOX_INSTALL_API_SECRET（至少 8 位）"
 	fi
 	while [ "$attempts" -lt 3 ]; do
 		attempts=$((attempts + 1))
-		printf '\n[op-singbox] 全新安装：请设置 API secret（9090/9095 API 共用，至少 8 位，输入不回显）\n' > /dev/tty
+		printf '\n[singbox-install] 全新安装：请设置 API secret（9090/9095 API 共用，至少 8 位，输入不回显）\n' > /dev/tty
 		printf 'API secret: ' > /dev/tty
 		read_masked_tty
 		if [ "${#MASKED_VALUE}" -ge 8 ]; then
@@ -554,17 +563,17 @@ prompt_for_api_secret() {
 
 prompt_for_subscription() {
 	local cfg="$1" url="" attempts=0
-	url="${OP_SINGBOX_SUBSCRIPTION_URL:-}"
+	url="${SINGBOX_INSTALL_SUBSCRIPTION_URL:-${OP_SINGBOX_SUBSCRIPTION_URL:-}}"
 	if [ -n "$url" ]; then
-		import_subscription_url "$cfg" "$url" || die "OP_SINGBOX_SUBSCRIPTION_URL 格式无效（http/https，且不含空白）"
+		import_subscription_url "$cfg" "$url" || die "SINGBOX_INSTALL_SUBSCRIPTION_URL 格式无效（http/https，且不含空白）"
 		return 0
 	fi
 	if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
-		die "Debian/Ubuntu 全新安装需要订阅地址：交互运行会提示输入，非交互请设置 OP_SINGBOX_SUBSCRIPTION_URL，或改用 --config 导入完整配置"
+		die "Debian/Ubuntu 全新安装需要订阅地址：交互运行会提示输入，非交互请设置 SINGBOX_INSTALL_SUBSCRIPTION_URL，或改用 --config 导入完整配置"
 	fi
 	while [ "$attempts" -lt 3 ]; do
 		attempts=$((attempts + 1))
-		printf '\n[op-singbox] Debian/Ubuntu 全新安装：请输入 sing-box 订阅 URL（必填，输入不回显）\n' > /dev/tty
+		printf '\n[singbox-install] Debian/Ubuntu 全新安装：请输入 sing-box 订阅 URL（必填，输入不回显）\n' > /dev/tty
 		printf '订阅 URL: ' > /dev/tty
 		read_masked_tty
 		url="$MASKED_VALUE"
@@ -640,7 +649,7 @@ prepare_singbox_dir() {
 }
 
 prepare_workdir() {
-	WORK_DIR="/root/.op-singbox.$$"
+	WORK_DIR="/root/.singbox-install.$$"
 	rm -rf "$WORK_DIR"
 	mkdir -p "$WORK_DIR" || die "无法创建临时工作目录"
 	chmod 0700 "$WORK_DIR"
@@ -791,7 +800,7 @@ install_full_files() {
 	fi
 	install_file "$ASSET_DIR/sysctl/99-singbox.conf" "/etc/sysctl.d/99-singbox.conf" 0644
 	install_file "$ASSET_DIR/backup/backup.sh" "/root/singbox_backup/backup.sh" 0755
-	install_file "$ASSET_DIR/rules/op-singbox-update-rules" "$RULES_UPDATER" 0755
+	install_file "$ASSET_DIR/rules/singbox-install-update-rules" "$RULES_UPDATER" 0755
 	mkdir -p /root/singbox_backup/daily || die "无法创建备份目录"
 	chmod 0700 /root/singbox_backup /root/singbox_backup/daily
 
@@ -807,19 +816,26 @@ install_full_files() {
 		[ -f /etc/crontabs/root ] || : > /etc/crontabs/root
 		if ! grep -Fq '/root/singbox_backup/backup.sh' /etc/crontabs/root; then
 			{
-				printf '\n# op-singbox: sing-box daily backup (keep 30 days)\n'
+				printf '\n# singbox-install: sing-box daily backup (keep 30 days)\n'
 				printf '30 3 * * * /root/singbox_backup/backup.sh >> /root/singbox_backup/backup.log 2>&1\n'
 			} >> /etc/crontabs/root || die "写入 crontab 失败"
 		fi
-		if ! grep -Fq '/usr/libexec/op-singbox-update-rules' /etc/crontabs/root; then
-			printf '\n# op-singbox: daily rule-set update at 05:00\n' >> /etc/crontabs/root || die "写入规则更新 crontab 失败"
-			printf '0 5 * * * %s >> /var/log/op-singbox-rules-update.log 2>&1\n' "$RULES_UPDATER" >> /etc/crontabs/root || die "写入规则更新 crontab 失败"
+		if ! grep -Fq '/usr/libexec/singbox-install-update-rules' /etc/crontabs/root; then
+			printf '\n# singbox-install: daily rule-set update at 05:00\n' >> /etc/crontabs/root || die "写入规则更新 crontab 失败"
+			printf '0 5 * * * %s >> /var/log/singbox-install-rules-update.log 2>&1\n' "$RULES_UPDATER" >> /etc/crontabs/root || die "写入规则更新 crontab 失败"
+		fi
+		# Drop only brand-owned legacy comments/rule-updater lines. The unchanged
+		# generic backup task line (same path) is kept as-is.
+		if grep -q -E '^# op-singbox:|/usr/libexec/op-singbox-update-rules' /etc/crontabs/root; then
+			awk '!/^# op-singbox:/ && !/\/usr\/libexec\/op-singbox-update-rules/ { print }' /etc/crontabs/root > /etc/crontabs/root.singbox-install.$$ || die "清理旧版 crontab 失败"
+			chmod 0600 /etc/crontabs/root.singbox-install.$$ || die "设置新 crontab 权限失败"
+			mv -f /etc/crontabs/root.singbox-install.$$ /etc/crontabs/root || die "写入新 crontab 失败"
 		fi
 		chmod 0600 /etc/crontabs/root
 	else
 		# Debian/Ubuntu: a dedicated cron.d file; no OpenWrt LuCI/rpcd files.
-		install_file "$ASSET_DIR/debian/op-singbox-backup.cron" "/etc/cron.d/op-singbox-backup" 0644
-		install_file "$ASSET_DIR/debian/op-singbox-rules.cron" "/etc/cron.d/op-singbox-rules" 0644
+		install_file "$ASSET_DIR/debian/singbox-install-backup.cron" "/etc/cron.d/singbox-install-backup" 0644
+		install_file "$ASSET_DIR/debian/singbox-install-rules.cron" "/etc/cron.d/singbox-install-rules" 0644
 		systemctl daemon-reload || die "systemctl daemon-reload 失败"
 		systemctl enable --now cron.service >/dev/null 2>&1 || warn "cron.service 启用/启动失败，请检查系统 cron"
 	fi
@@ -834,6 +850,16 @@ install_full_files() {
 		rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null || true
 		if [ -x /etc/init.d/cron ]; then /etc/init.d/cron restart >/dev/null 2>&1 || warn "cron 重启失败"; fi
 	fi
+}
+
+remove_legacy_runtime_names() {
+	# Only called after the new install has fully succeeded and rollback is no
+	# longer armed. Old backups under /root/op-singbox-backups are intentionally
+	# left untouched as recovery history.
+	if [ "$PLATFORM" = "debian" ]; then
+		rm -f /etc/cron.d/op-singbox-backup /etc/cron.d/op-singbox-rules
+	fi
+	rm -f "$LEGACY_RULES_UPDATER"
 }
 
 wait_for_singbox() {
@@ -876,7 +902,7 @@ do_full() {
 	snapshot_path "$SB_BIN" "sing-box.bin"
 	snapshot_path "/etc/sysctl.d/99-singbox.conf" "99-singbox.conf"
 	snapshot_path "/root/singbox_backup/backup.sh" "backup.sh"
-	snapshot_path "$RULES_UPDATER" "op-singbox-update-rules"
+	snapshot_path "$RULES_UPDATER" "singbox-install-update-rules"
 	if [ "$PLATFORM" = "openwrt" ]; then
 		snapshot_path "$SB_INIT" "sing-box.init"
 		snapshot_path "/etc/crontabs/root" "crontab-root"
@@ -889,8 +915,8 @@ do_full() {
 		snapshot_path "/etc/systemd/system/sing-box.service" "sing-box.service"
 		snapshot_path "/etc/systemd/system/multi-user.target.wants/sing-box.service" "sing-box-wants.service"
 		snapshot_path "/usr/local/libexec/singbox-wait-wan" "singbox-wait-wan"
-		snapshot_path "/etc/cron.d/op-singbox-backup" "op-singbox-backup.cron"
-		snapshot_path "/etc/cron.d/op-singbox-rules" "op-singbox-rules.cron"
+		snapshot_path "/etc/cron.d/singbox-install-backup" "singbox-install-backup.cron"
+		snapshot_path "/etc/cron.d/singbox-install-rules" "singbox-install-rules.cron"
 		if systemctl is-enabled --quiet sing-box.service >/dev/null 2>&1; then WAS_ENABLED=1; else WAS_ENABLED=0; fi
 	fi
 	if pidof sing-box >/dev/null 2>&1; then WAS_RUNNING=1; else WAS_RUNNING=0; fi
@@ -954,6 +980,7 @@ do_full() {
 		fi
 	fi
 	ROLLBACK_ARMED=0
+	remove_legacy_runtime_names
 	say "全量安装完成。备份：$BACKUP_DIR"
 }
 
