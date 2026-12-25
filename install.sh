@@ -151,7 +151,7 @@ bootstrap_if_needed() {
 	rm -rf "$tmp"
 	mkdir -p "$tmp" || die "无法创建临时目录"
 	say "未检测到本地资源，从 GitHub 下载 ${REPO_SLUG}（${REPO_BRANCH}）"
-	if ! fetch_file "$REPO_URL_ARCHIVE" "$tmp/repo.tar.gz"; then
+	if ! fetch_with_mirror "$REPO_URL_ARCHIVE" "$tmp/repo.tar.gz" "op-singbox 源码"; then
 		rm -rf "$tmp"
 		die "下载 op-singbox 资源失败，请检查网络或改用 git clone"
 	fi

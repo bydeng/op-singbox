@@ -36,6 +36,14 @@ wget -O /tmp/op-singbox-install.sh \
 sh /tmp/op-singbox-install.sh
 ```
 
+如果 `raw.githubusercontent.com` 返回 503 或连接超时，可改用镜像下载脚本（脚本内部的源码包和 sing-box 下载也带相同的镜像回退）：
+
+```sh
+wget -O /tmp/op-singbox-install.sh \
+  'https://gh-proxy.com/https://raw.githubusercontent.com/bydeng/op-singbox/main/install.sh'
+sh /tmp/op-singbox-install.sh
+```
+
 交互菜单：
 
 1. **全量安装 / 更新**：sing-box 二进制、配置结构、依赖、procd 服务、LuCI、Yacd 图标、备份任务、sysctl。
