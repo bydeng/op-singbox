@@ -492,7 +492,7 @@ insert_style() {
 		p=index($0, "</head>")
 		if (!done && p > 0) {
 			prefix=substr($0, 1, p - 1)
-			if (prefix ~ /[^ \t\r]/) printf "%s", prefix
+			if (prefix ~ /[^ \t\r]/) printf "%s\n", prefix
 			printf "%s\n", "<style id=\"sing-box-policy-icons\">"
 			printf "%s", style
 			printf "%s\n", "</style>"
