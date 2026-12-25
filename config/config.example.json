@@ -165,11 +165,11 @@
     },
     {
       "tag": "手动选择",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
-      "type": "selector"
+      "providers": [],
+      "type": "selector",
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "AI",
@@ -398,161 +398,161 @@
     },
     {
       "tag": "日本手动",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "include": "日本|JP|东京|大阪|🇯🇵",
-      "type": "selector"
+      "type": "selector",
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "香港手动",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "include": "香港|HK|🇭🇰",
-      "type": "selector"
+      "type": "selector",
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "台湾手动",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "include": "(?i)台湾|台灣|TW|Taiwan|Taipei|台北|🇹🇼",
-      "type": "selector"
+      "type": "selector",
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "新加坡手动",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "include": "(?i)新加坡|狮城|獅城|SG|Singapore|🇸🇬",
-      "type": "selector"
+      "type": "selector",
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "韩国手动",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "include": "(?i)韩国|韓國|南韩|南韓|KR|Korea|Seoul|首尔|首爾|🇰🇷",
-      "type": "selector"
+      "type": "selector",
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "德国手动",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "include": "德国|DE|法兰克福|🇩🇪",
-      "type": "selector"
+      "type": "selector",
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "美国手动",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "include": "美国|US|洛杉矶|圣何塞|西雅图|🇺🇸",
-      "type": "selector"
+      "type": "selector",
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "日本自动",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "include": "日本|JP|东京|大阪|🇯🇵",
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100
+      "tolerance": 100,
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "香港自动",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "include": "香港|HK|🇭🇰",
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100
+      "tolerance": 100,
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "台湾自动",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "include": "(?i)台湾|台灣|TW|Taiwan|Taipei|台北|🇹🇼",
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100
+      "tolerance": 100,
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "新加坡自动",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "include": "(?i)新加坡|狮城|獅城|SG|Singapore|🇸🇬",
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100
+      "tolerance": 100,
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "韩国自动",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "include": "(?i)韩国|韓國|南韩|南韓|KR|Korea|Seoul|首尔|首爾|🇰🇷",
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100
+      "tolerance": 100,
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "德国自动",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "include": "德国|DE|法兰克福|🇩🇪",
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100
+      "tolerance": 100,
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "美国自动",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "include": "美国|US|洛杉矶|圣何塞|西雅图|🇺🇸",
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100
+      "tolerance": 100,
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "自动选择",
-      "providers": [
-        "sub",
-        "xbsj"
-      ],
+      "providers": [],
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100
+      "tolerance": 100,
+      "outbounds": [
+        "op-singbox-bootstrap-direct"
+      ]
     },
     {
       "tag": "漏网之鱼",
@@ -617,6 +617,10 @@
       "tag": "直连",
       "type": "direct",
       "domain_resolver": "ali"
+    },
+    {
+      "type": "direct",
+      "tag": "op-singbox-bootstrap-direct"
     }
   ],
   "http_clients": [
@@ -917,32 +921,5 @@
     "level": "info",
     "timestamp": true
   },
-  "providers": [
-    {
-      "type": "remote",
-      "tag": "sub",
-      "url": "https://sub.example.invalid/REPLACE_WITH_YOUR_SUB_SUBSCRIPTION_URL",
-      "path": "/etc/singbox/sub.json",
-      "update_interval": "6h",
-      "health_check": {
-        "enabled": true,
-        "url": "https://www.gstatic.com/generate_204",
-        "interval": "10m",
-        "timeout": "3s"
-      }
-    },
-    {
-      "type": "remote",
-      "tag": "xbsj",
-      "url": "https://sub.example.invalid/REPLACE_WITH_YOUR_XBSJ_SUBSCRIPTION_URL",
-      "path": "/etc/singbox/xbsj.json",
-      "update_interval": "6h",
-      "health_check": {
-        "enabled": true,
-        "url": "https://www.gstatic.com/generate_204",
-        "interval": "10m",
-        "timeout": "3s"
-      }
-    }
-  ]
+  "providers": []
 }

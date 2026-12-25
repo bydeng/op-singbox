@@ -44,6 +44,13 @@ tailwind_count=$(grep -c '\[class\*="group/card-header"\] > span\[title=' assets
 grep -q 'YACD_URL_ARCHIVE' install.sh || fail "missing Yacd update source"
 grep -q 'yacd-update)' install.sh || fail "missing yacd-update mode"
 
+# Fresh install must produce a runnable provider-free starter config and the
+# LuCI add-subscription flow must know how to remove its bootstrap fallback.
+[ "$(grep -c '"providers": \[\]' config/config.example.json || true)" = 17 ] || fail "starter config must have empty providers on root + 16 provider groups"
+[ "$(grep -o 'op-singbox-bootstrap-direct' config/config.example.json | wc -l | tr -d ' ')" = 17 ] || fail "starter bootstrap fallback refs"
+grep -q 'op-singbox-bootstrap-direct' assets/luci/main.js || fail "LuCI must clean bootstrap fallback when adding subscription"
+[ -s config/config.example.json ] || fail "starter config missing"
+
 # A private config or cache must never be present.
 for forbidden in config/config.json config/sub.json config/xbsj.json config/cache.db; do
 	[ ! -e "$forbidden" ] || fail "private runtime file must not be in repo: $forbidden"

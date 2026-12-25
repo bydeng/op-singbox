@@ -80,7 +80,7 @@ Debian、Ubuntu 的 `full` 模式使用同一套 sing-box reF1nd 二进制、相
 | 重载 | `systemctl reload sing-box` → HUP 主进程 |
 | 开机自启 | `systemctl enable sing-box` |
 | 配置备份 | `/etc/cron.d/op-singbox-backup`（每天 03:30，root） |
-| 依赖 | 用 `apt-get` 自动补装缺少的 `ca-certificates`、`curl`、`iproute2`、`nftables`、`kmod`、`procps`、`cron` 等 |
+| 依赖 | 用 `apt-get` 自动补装缺少的 `ca-certificates`、`curl`、`jq`、`iproute2`、`nftables`、`kmod`、`procps`、`cron` 等 |
 | 管理界面 | 不安装 LuCI（LuCI/rpcd 为 OpenWrt 专用）；使用 sing-box 内置 API 提供的 Yacd |
 
 要求：root、systemd 正在运行（PID 1）、`uname -m` 为 `x86_64` 或 `aarch64`、`apt-get` 可用。适用于 Debian / Ubuntu 常规服务器、虚拟机和云主机；**不支持没有 systemd 的容器直接执行 full**，这类环境请只使用 Yacd 相关模式或手动启动 sing-box。
@@ -94,6 +94,8 @@ sudo journalctl -u sing-box -f
 ```
 
 全新安装时 Yacd 由现有配置的 Clash API 外部界面提供，通常为 `http://<服务器IP>:9095/ui/`（具体端口以私有配置为准）。Yacd 的图标恢复、Yacd 更新模式在 Debian/Ubuntu 上与 OpenWrt 完全相同。随后可使用 `systemctl enable --now sing-box`、`systemctl disable --now sing-box` 管理。
+
+Debian/Ubuntu 全新安装且未给 `--config` 时，脚本会在终端提示输入订阅 URL（不回显、不打印到日志）；直接留空则跳过，稍后可手动编辑配置。非交互安装可通过环境变量 `OP_SINGBOX_SUBSCRIPTION_URL` 提供 URL，或直接用 `--config` 导入完整私有配置包。
 
 ## 全量安装时配置怎么处理
 
@@ -120,13 +122,21 @@ tar -czf op-singbox-private.tar.gz -C /etc/singbox .
 
 ### 3. 全新设备，没有私有配置
 
-脚本会安装完整的程序、OpenWrt 上安装 LuCI、Yacd、dashboard、`schema.json`，并把脱敏模板放到 `/etc/singbox/config.example.json`。**不会把带占位符的模板当作真实 `config.json` 启用或启动服务。** 安装完成后按提示导入真实配置：
+脚本会从脱敏模板自动生成一个**可运行的初始 `/etc/singbox/config.json`**：
 
-```sh
-sh install.sh full --config /root/private-op-singbox.tar.gz
-```
+- 保留 29 个策略组、rules、DNS/FakeIP、分流等完整结构
+- 删除真实订阅与 providers 配置：`providers: []`，各组原来的 `providers` 引用保留为空数组，便于 LuCI 继续追加
+- 组内临时加入 `op-singbox-bootstrap-direct` 直连回退，使 sing-box 在还没有订阅节点时也能通过 `check` 并正常启动
+- `services[].secret` 和 `experimental.clash_api.secret` 每次安装都用 `/dev/urandom + SHA256` 生成新的随机值，不使用公开模板里的占位符
+- 模板文件仍放在 `/etc/singbox/config.example.json` 供参考，但不会拿占位符当实际 secret
 
-脱敏模板来自当前生产配置的结构：29 个 Yacd 策略组、所有地区手动/自动组、功能组、哔哩哔哩分流与 FakeIP、GLOBAL 排序等均保留；订阅 URL 与 API secret 是明确占位符，需由你自己的私有配置提供。
+后续导入订阅：
+
+- **OpenWrt**：不提示输入，初始服务以直连回退启动。打开 LuCI → 服务 → sing-box → **添加订阅**，填入 tag（默认 `sub`）和订阅 URL；保持默认勾选“将新订阅加入现有 providers 分组”，点击“添加并应用”。LuCI 会写入 provider、移除 `op-singbox-bootstrap-direct` 回退并热加载。
+- **Debian / Ubuntu**：`full` 在全新安装时会提示输入订阅 URL；输入后自动创建 tag 为 `sub` 的 provider 并移除直连回退。留空则保留无订阅直连配置。
+- 如果不用“添加订阅”按钮而在配置编辑器里手动添加供应商，请同时删除 `op-singbox-bootstrap-direct` 的 outbound，以及各策略组 `outbounds` 中的同名回退引用，否则它可能被自动选择组选中。
+
+初始配置的 29 组策略、所有地区手动/自动组、功能组、哔哩哔哩分流与 FakeIP、GLOBAL 排序全部保留。真实订阅 URL、token、API secret 永远不会进入公开仓库。
 
 ## 默认安装的组件
 
@@ -152,11 +162,11 @@ LuCI 管理页功能：运行状态、启动/停止/重启、开机自启、版�
 
 **OpenWrt 25**：脚本用 `apk` 自动补装缺少的包：
 
-`kmod-tun`、`bash`、`ca-bundle`、`uclient-fetch`、`luci-base`、`rpcd`、`uhttpd`、`rpcd-mod-file`。
+`kmod-tun`、`bash`、`ca-bundle`、`uclient-fetch`、`jq`、`luci-base`、`rpcd`、`uhttpd`、`rpcd-mod-file`。
 
 **Debian / Ubuntu**：脚本用 `apt-get` 自动补装缺少的包：
 
-`bash`、`ca-certificates`、`curl`、`iproute2`、`nftables`、`kmod`、`procps`、`cron`、`tar`、`gzip`、`coreutils`（`awk` 由系统自带的 `mawk`/`gawk` 提供）。
+`bash`、`ca-certificates`、`curl`、`jq`、`iproute2`、`nftables`、`kmod`、`procps`、`cron`、`tar`、`gzip`、`coreutils`（`awk` 由系统自带的 `mawk`/`gawk` 提供）。
 
 sing-box 的 TUN 自动重定向还依赖系统 nftables 能力；OpenWrt 25 的 firewall4 默认环境已具备对应内核模块，Debian/Ubuntu 由 `nftables` 包和发行版内核提供。
 
@@ -272,7 +282,7 @@ B=/root/op-singbox-backups/<时间戳-PID>
 
 ```text
 install.sh                      安装器入口（通用 POSIX sh）
-config/config.example.json      脱敏配置模板（真实密钥为占位符）
+config/config.example.json      无订阅可运行初始模板（安装时生成随机 secret）
 assets/init/sing-box.init       OpenWrt procd 服务
 assets/systemd/                 Debian/Ubuntu systemd 服务与等待 WAN 辅助脚本
 assets/debian/                  Debian/Ubuntu cron.d 备份任务
