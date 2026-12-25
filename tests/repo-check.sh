@@ -76,6 +76,8 @@ for rs in 'geosite-category-game-platforms-download@cn' 'geosite-category-games@
 	grep -A1 "\"rule_set\": \"$rs\"" config/config.example.json | grep -q '"outbound": "直连"' || fail "domestic game rule must be direct: $rs"
 done
 grep -A1 '"rule_set": "geosite-steam"' config/config.example.json | grep -q '"outbound": "游戏平台"' || fail "Steam non-CN rule must use game-platform group"
+grep -A1 '"domain_suffix": \[' config/config.example.json | grep -q '"steamcontent.com"' || fail "Steam download CDN direct rule missing"
+[ "$(grep -c '"steamcontent.com"' config/config.example.json)" = 2 ] || fail "Steam download CDN must be direct in route and DNS"
 
 # Multi-NIC/multi-subnet coverage must stay interface-agnostic.
 grep -q '"auto_route": true' config/config.example.json || fail "TUN auto_route missing"

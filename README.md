@@ -188,8 +188,9 @@ sh install.sh update-template
 
 | 顺序 | 规则集 | 去向 | 覆盖与原因 |
 |---:|---|---|---|
+| 前置 | `domain_suffix`：`steamcontent.com`、`steampipe*.akamaized.net` 等 Steam 下载 CDN | 直连 | **必须在 Steam 规则之前**。覆盖 `cacheN-hkg1/tyo3.steamcontent.com` 等客户端实际选择的内容 CDN；这些主机不属于 `geosite-steam@cn`，否则会被 `geosite-steam` 抢先送入代理。同步用国内 DNS 解析真实 IP |
 | 1 | `geosite-steam@cn` | 直连 | Steam 专用的国内 CDN、Steam 中国等域名的显式优先规则 |
-| 2 | `geosite-steam` | 游戏平台 | 非国内 Steam 商店/社区/CDN；由 `游戏平台` 组决定最终出口 |
+| 2 | `geosite-steam` | 游戏平台 | 未被下载直连规则命中的 Steam 商店/社区等域名；由 `游戏平台` 组决定最终出口 |
 | 3 | `geosite-category-game-platforms-download@cn` | 直连 | 国内可直连下载 CDN：Steam 中国 CDN、Epic 腾讯云 CDN、Xbox/Microsoft 国内下载、育碧中国 CDN、暴雪/网易 CDN 等 |
 | 4 | `geosite-category-games@cn` | 直连 | 各游戏分类中标记为中国大陆直连的条目：Steam 中国相关站点/CDN、Epic 腾讯云 CDN、任天堂中国品牌站点、GOG 国内 CDN、Riot 国内站点、Xbox 国内域名等 |
 | 5 | `geosite-category-games-cn` | 直连 | 国内游戏平台：WeGame、TapTap、4399、哔哩哔哩游戏、米哈游国内站点等 |

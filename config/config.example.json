@@ -86,6 +86,19 @@
         "rewrite_ttl": 1
       },
       {
+        "domain_suffix": [
+          "steamcontent.com",
+          "steampipe.akamaized.net",
+          "steampipe-kr.akamaized.net",
+          "steampipe-partner.akamaized.net",
+          "steam.eca.qtlglb.com",
+          "steam.naeu.qtlglb.com",
+          "steam.ru.qtlglb.com",
+          "edge.steam-dns.top.comcast.net"
+        ],
+        "server": "ali"
+      },
+      {
         "rule_set": [
           "fakeipfilter-cn",
           "geosite-cn",
@@ -695,6 +708,19 @@
       },
       {
         "rule_set": "geosite-private",
+        "outbound": "直连"
+      },
+      {
+        "domain_suffix": [
+          "steamcontent.com",
+          "steampipe.akamaized.net",
+          "steampipe-kr.akamaized.net",
+          "steampipe-partner.akamaized.net",
+          "steam.eca.qtlglb.com",
+          "steam.naeu.qtlglb.com",
+          "steam.ru.qtlglb.com",
+          "edge.steam-dns.top.comcast.net"
+        ],
         "outbound": "直连"
       },
       {
