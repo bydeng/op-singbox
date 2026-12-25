@@ -68,22 +68,19 @@ grep -q 'ensure_providers_first' install.sh || fail "providers-first migration m
 grep -q '"tag": "游戏平台"' config/config.example.json || fail "game-platform selector missing"
 grep -q '"outbound": "游戏平台"' config/config.example.json || fail "game-platform route missing"
 if grep -q '"outbound": "Steam"' config/config.example.json; then fail "legacy Steam outbound must not remain"; fi
-[ "$(grep -c '"outbound": "游戏平台"' config/config.example.json)" = 3 ] || fail "expected three game-platform proxy rules"
-for rs in 'geosite-steam' 'geosite-steam@cn' 'geosite-category-game-platforms-download@cn' 'geosite-category-games@cn' 'geosite-category-games-cn' 'geosite-category-games-!cn' 'geosite-category-game-platforms-download'; do
+[ "$(grep -c '"outbound": "游戏平台"' config/config.example.json)" = 2 ] || fail "expected two game-platform proxy rules"
+for rs in 'geosite-steam' 'geosite-steam@cn' 'geosite-category-games@cn' 'geosite-category-games-cn' 'geosite-category-games-!cn' 'geosite-category-game-platforms-download'; do
 	grep -q "\"$rs\"" config/config.example.json || fail "game rule-set missing: $rs"
 done
-for rs in 'geosite-category-game-platforms-download@cn' 'geosite-category-games@cn' 'geosite-category-games-cn'; do
+for rs in 'geosite-category-game-platforms-download' 'geosite-category-games@cn' 'geosite-category-games-cn'; do
 	grep -A1 "\"rule_set\": \"$rs\"" config/config.example.json | grep -q '"outbound": "直连"' || fail "domestic game rule must be direct: $rs"
 done
 grep -A1 '"rule_set": "geosite-steam"' config/config.example.json | grep -q '"outbound": "游戏平台"' || fail "Steam non-CN rule must use game-platform group"
-grep -A1 '"domain_suffix": \[' config/config.example.json | grep -q '"steamcontent.com"' || fail "Steam download CDN direct rule missing"
-[ "$(grep -c '"steamcontent.com"' config/config.example.json)" = 2 ] || fail "Steam download CDN must be direct in route and DNS"
-for domain in 'download.epicgames.com' 'origin-a.akamaihd.net' 'ubisoftconnect.cdn.ubi.com' 'us.cdn.blizzard.com' 'gog-cdn.akamaized.net' 'assets1.xboxlive.com' 'riotcdn.net' 'gamedownloads-rockstargames-com.akamaized.net' 'download.cdp.bethesda.net'; do
-	[ "$(grep -c "\"$domain\"" config/config.example.json)" = 2 ] || fail "cross-platform download CDN must be direct in route and DNS: $domain"
-done
-for domain in 'dl.playstation.net' 'download2.epicgames.com' 'download3.epicgames.com' 'download4.epicgames.com'; do
-	if grep -q "\"$domain\"" config/config.example.json; then fail "unreachable CDN must stay on proxy fallback: $domain"; fi
-done
+# CDN exceptions stay inside the maintained SagerNet category; config must not
+# grow an inline domain whitelist or retain the now-redundant @cn subset.
+if grep -q 'steamcontent.com' config/config.example.json; then fail "inline download CDN whitelist must not be present"; fi
+if grep -q '"geosite-category-game-platforms-download@cn"' config/config.example.json; then fail "redundant download @cn subset must not remain"; fi
+grep -q '"geosite-category-game-platforms-download"' config/config.example.json || fail "official download category must be managed in config and manifest"
 
 # Multi-NIC/multi-subnet coverage must stay interface-agnostic.
 grep -q '"auto_route": true' config/config.example.json || fail "TUN auto_route missing"

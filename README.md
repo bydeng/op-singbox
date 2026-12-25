@@ -184,39 +184,37 @@ sh install.sh update-template
 
 `GLOBAL` 中的旧 `Steam` 入口同步替换为 `游戏平台`。游戏规则位于 `geosite-private` 之后、AI / Microsoft 等其他功能规则之前，因此 Xbox 等与 Microsoft 重叠的游戏域名会先进入游戏分流。
 
-平台/服务分类来自 SagerNet/sing-geosite。下载 CDN 直连名单则从官方 `category-game-platforms-download`/各平台下载域名中筛选，并在当前国内网络实测直连连通后显式列出：
+平台/服务分类和下载 CDN 都来自 SagerNet/sing-geosite 的官方规则集。**配置中不在 `route.rules` 或 `dns.rules` 逐条写 CDN 域名**；下载规则直接使用官方 `geosite-category-game-platforms-download` 并放到平台代理规则之前。原先的内联域名白名单和已被完整规则集覆盖的 `geosite-category-game-platforms-download@cn` 子集均已删除。
 
 | 顺序 | 规则集 | 去向 | 覆盖与原因 |
 |---:|---|---|---|
-| 前置 | `domain_suffix`：41 个跨平台下载 CDN 域名/后缀（见下表） | 直连 | **必须在平台代理规则之前**。例如 `cacheN-hkg1/tyo3.steamcontent.com` 不属于 `geosite-steam@cn`，若不前置会被 `geosite-steam` 抢先送入代理。同步用国内 DNS 解析真实 IP |
-| 1 | `geosite-steam@cn` | 直连 | Steam 专用的国内 CDN、Steam 中国等域名的显式优先规则 |
-| 2 | `geosite-steam` | 游戏平台 | 未被下载直连规则命中的 Steam 商店/社区等域名；由 `游戏平台` 组决定最终出口 |
-| 3 | `geosite-category-game-platforms-download@cn` | 直连 | 国内可直连下载 CDN：Steam 中国 CDN、Epic 腾讯云 CDN、Xbox/Microsoft 国内下载、育碧中国 CDN、暴雪/网易 CDN 等 |
-| 4 | `geosite-category-games@cn` | 直连 | 各游戏分类中标记为中国大陆直连的条目：Steam 中国相关站点/CDN、Epic 腾讯云 CDN、任天堂中国品牌站点、GOG 国内 CDN、Riot 国内站点、Xbox 国内域名等 |
+| 1 | `geosite-category-game-platforms-download` | 直连 | 官方游戏下载 CDN 分类，跨 Steam/Epic/EA/Ubisoft/Blizzard/GOG/Xbox/Riot/Rockstar/Bethesda/PlayStation 等；这是唯一的通用下载 CDN 直连规则，**必须在各平台代理规则之前** |
+| 2 | `geosite-steam@cn` | 直连 | Steam 专用的国内 CDN、Steam 中国等域名的显式优先规则 |
+| 3 | `geosite-steam` | 游戏平台 | Steam 商店/社区/登录/服务器等非下载域名；由 `游戏平台` 组决定最终出口 |
+| 4 | `geosite-category-games@cn` | 直连 | 各海外游戏分类中标记为中国大陆直连的商店/品牌站点等条目（非下载分类的补充） |
 | 5 | `geosite-category-games-cn` | 直连 | 国内游戏平台：WeGame、TapTap、4399、哔哩哔哩游戏、米哈游国内站点等 |
 | 6 | `geosite-category-games-!cn` | 游戏平台 | 海外游戏平台/服务：Steam、Epic、任天堂、PlayStation/索尼、Xbox/Bethesda、EA/Origin、Ubisoft、Blizzard/Activision、Riot、Rockstar/2K/Take-Two、GOG、itch.io、Humble Bundle、Wargaming、Nexon、Roblox、HoYoverse 国际站等 |
-| 7 | `geosite-category-game-platforms-download` | 游戏平台 | 下载 CDN 的兜底规则：未通过前置直连白名单的 CDN（如 PlayStation `dl.playstation.net`、部分 GOG 非下载接口）仍交给游戏平台组 |
 
-判定原则：**专门的文件下载/补丁 CDN 在实测国内直连可达后走直连；商店、登录、账号、联机、API 与未验证的下载域名继续走游戏平台代理组**。Steam/Epic/EA/Ubisoft/Blizzard/GOG/Xbox/Riot/Rockstar/Bethesda 的下载 CDN 已纳入直连白名单；Steam 商店和社区、Epic 商店等仍走代理。国内 `@cn` 规则集和下载白名单同时加入 DNS 直连解析，用国内 DNS 返回真实 IP。
+判定原则：**专门的文件下载/补丁域名全部交给官方下载分类直连；商店、登录、账号、联机等平台服务交给 `游戏平台` 代理组**。之前 Steam 下载走代理，是因为内联规则的优先级压过了官方下载分类；现在把官方下载分类放在所有 Steam/游戏平台规则之前，不再需要逐条列 CDN。该规则集同时加入 DNS 直连解析列表，使用国内 DNS 返回真实 IP。
 
-下载 CDN 实测分类（2026-12-25，经 `192.168.1.1` 实际网络）：
+官方下载规则集在本网络的实测摘要（2026-12-25，经 `192.168.1.1`）：
 
 | 平台 | 直连下载 CDN / 关键域 | 实测 |
 |---|---|---|
 | Steam | `steamcontent.com`（含 `cacheN-hkg1/tyo3`）、`steampipe*.akamaized.net`、`steam.{eca,naeu,ru}.qtlglb.com`、`edge.steam-dns.top.comcast.net` | TLS/HTTP 200；活动连接链为 `直连` |
-| Epic | `download.epicgames.com`、`fastly-download.epicgames.com`、`epicgames-download1.akamaized.net`、`egdownload.fastly-edge.com`、`cloudflare.epicgamescdn.com` 及腾讯云 CDN | 可直连；旧 `download2/3/4` 无可用 A 记录，已从白名单剔除并由兜底规则走游戏平台组 |
-| EA / Origin | `origin-a.akamaihd.net`、`eaassets-a.akamaihd.net`、`prod.cloudflare.cdn.ea.com` | 均可连通（根路径 403/404，CDN 正常响应） |
+| Epic | `download.epicgames.com`、`fastly-download.epicgames.com`、`epicgames-download1.akamaized.net`、`egdownload.fastly-edge.com`、`cloudflare.epicgamescdn.com` 及腾讯云 CDN | 可直连；官方分类中旧的 `download2/3/4` 只有失效 CloudFront CNAME、无 A 记录，不会建立连接，无需单独维护例外 |
+| EA / Origin | `origin-a.akamaihd.net`、`prod.cloudflare.cdn.ea.com` | 均可连通（根路径 403/404，CDN 正常响应）；`eaassets-a.akamaihd.net` 不属于官方下载分类，仍随 EA 平台规则走 `游戏平台` |
 | Ubisoft | `ubisoftconnect.cdn.ubi.com`、`uplaypc-s-ubisoft*.cdn.ubi.com`、`ubisoftconnect.eo-edgefunctions7.com` | 可连通；旧 Uplay 主机证书名不匹配但 HTTP/HTTPS 可连，游戏客户端使用其下载协议 |
 | Blizzard / Battle.net | `us/eu/kr.cdn.blizzard.com`、`level3(.ssl).blizzard.com`、`blzddist1-a.akamaihd.net`、`blzddistkr1-a.akamaihd.net`、`blizzard.gcdn.cloudn.co.kr` 及网易国内 CDN | 均可连；韩国节点证书异常但 TCP/TLS 可达，国内节点仍由 `@cn` 规则直连 |
-| GOG | `gog-cdn.akamaized.net`、`gog-cdn-fastly.gog.com`、`gog-cdn-fastly-cp77.gog.com`、`gog.qtlglb.com` | CDN 可连通；`sections/marketing/recommendations` 等非下载接口不走直连白名单 |
+| GOG | `gog-cdn.akamaized.net`、`gog-cdn-fastly.gog.com`、`gog-cdn-fastly-cp77.gog.com`、`gog.qtlglb.com` | CDN 可连通；官方下载分类还包含 `sections/marketing/recommendations/galaxy-promos` 等辅助端点，也随该官方分类处理 |
 | Xbox / Microsoft Games | `assets1/2.xboxlive.com`、`xvcf1/2.xboxlive.com`、`xboxlive.cn`、`dl.delivery.mp.microsoft.com`、`tlu.dl.delivery.mp.microsoft.com` | 全球资产主机的旧证书名与当前不同但 TCP/TLS/HTTP 可达；国内域名由 `@cn` 直连 |
 | Riot | `*.dyn.riotcdn.net` / `*.secure.dyn.riotcdn.net`（用后缀 `riotcdn.net` 整体覆盖） | 主要下载主机 HTTP 404（CDN 根路径），连接正常 |
 | Rockstar | `gamedownloads-rockstargames-com.akamaized.net` | 可连通 |
 | Bethesda | `content.cdp.bethesda.net`、`download.cdp.bethesda.net` | 可连通 |
-| PlayStation | `dl.playstation.net` | 公网无 A/AAAA，且直连 DNS 无结果；**不列入直连**，由规则 7 兜底走游戏平台组 |
-| 任天堂 | 官方分类没有独立下载 CDN 白名单条目 | 国内品牌站点直连；国际商店/下载继续走游戏平台组，未把猜测域名强制直连 |
+| PlayStation | `dl.playstation.net` | 在官方下载分类中，但当前公共 DNS 无 A/AAAA，规则无可达目标；其他 PSN 服务域名由 `游戏平台` 代理 |
+| 任天堂 | 官方下载分类没有列出独立 CDN 条目 | 国内品牌站点直连；国际商店/下载继续由 `游戏平台` 组处理，不猜测强制直连 |
 
-实测的“403/404/400”来自对 CDN 根路径执行 `HEAD` 的响应，代表服务器已通过直连收到请求；真正的资源路径由客户端携带授权/对象名访问。Epic `download2/3/4.epicgames.com` 仅返回失效的 CloudFront CNAME、无 A 记录，不能作为直连点。
+实测的“403/404/400”来自对 CDN 根路径执行 `HEAD` 的响应，代表服务器已通过直连收到请求；真正的资源路径由客户端携带授权/对象名访问。规则配置采用官方分类一个规则集，不在本项目中维护几百条 Steam/CDN 域名缓存。
 
 ## Debian / Ubuntu 支持
 

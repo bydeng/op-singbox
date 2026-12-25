@@ -86,52 +86,6 @@
         "rewrite_ttl": 1
       },
       {
-        "domain_suffix": [
-          "steamcontent.com",
-          "steampipe.akamaized.net",
-          "steampipe-kr.akamaized.net",
-          "steampipe-partner.akamaized.net",
-          "steam.eca.qtlglb.com",
-          "steam.naeu.qtlglb.com",
-          "steam.ru.qtlglb.com",
-          "edge.steam-dns.top.comcast.net",
-          "download.epicgames.com",
-          "fastly-download.epicgames.com",
-          "epicgames-download1.akamaized.net",
-          "egdownload.fastly-edge.com",
-          "cloudflare.epicgamescdn.com",
-          "epicgames-download1-1251447533.file.myqcloud.com",
-          "origin-a.akamaihd.net",
-          "eaassets-a.akamaihd.net",
-          "prod.cloudflare.cdn.ea.com",
-          "ubisoftconnect.cdn.ubi.com",
-          "uplaypc-s-ubisoft.cdn.ubi.com",
-          "uplaypc-s-ubisoft-ww.cdn.ubi.com",
-          "ubisoftconnect.eo-edgefunctions7.com",
-          "uplaypc-s-ubisoft.cdn.ubionline.com.cn",
-          "blizzard.gcdn.cloudn.co.kr",
-          "us.cdn.blizzard.com",
-          "eu.cdn.blizzard.com",
-          "kr.cdn.blizzard.com",
-          "level3.blizzard.com",
-          "level3.ssl.blizzard.com",
-          "blzddist1-a.akamaihd.net",
-          "blzddistkr1-a.akamaihd.net",
-          "gog-cdn.akamaized.net",
-          "gog-cdn-fastly.gog.com",
-          "gog-cdn-fastly-cp77.gog.com",
-          "assets1.xboxlive.com",
-          "assets2.xboxlive.com",
-          "xvcf1.xboxlive.com",
-          "xvcf2.xboxlive.com",
-          "riotcdn.net",
-          "gamedownloads-rockstargames-com.akamaized.net",
-          "content.cdp.bethesda.net",
-          "download.cdp.bethesda.net"
-        ],
-        "server": "ali"
-      },
-      {
         "rule_set": [
           "fakeipfilter-cn",
           "geosite-cn",
@@ -140,7 +94,7 @@
           "geosite-private",
           "geosite-category-games@cn",
           "geosite-category-games-cn",
-          "geosite-category-game-platforms-download@cn"
+          "geosite-category-game-platforms-download"
         ],
         "server": "ali"
       },
@@ -744,49 +698,7 @@
         "outbound": "直连"
       },
       {
-        "domain_suffix": [
-          "steamcontent.com",
-          "steampipe.akamaized.net",
-          "steampipe-kr.akamaized.net",
-          "steampipe-partner.akamaized.net",
-          "steam.eca.qtlglb.com",
-          "steam.naeu.qtlglb.com",
-          "steam.ru.qtlglb.com",
-          "edge.steam-dns.top.comcast.net",
-          "download.epicgames.com",
-          "fastly-download.epicgames.com",
-          "epicgames-download1.akamaized.net",
-          "egdownload.fastly-edge.com",
-          "cloudflare.epicgamescdn.com",
-          "epicgames-download1-1251447533.file.myqcloud.com",
-          "origin-a.akamaihd.net",
-          "eaassets-a.akamaihd.net",
-          "prod.cloudflare.cdn.ea.com",
-          "ubisoftconnect.cdn.ubi.com",
-          "uplaypc-s-ubisoft.cdn.ubi.com",
-          "uplaypc-s-ubisoft-ww.cdn.ubi.com",
-          "ubisoftconnect.eo-edgefunctions7.com",
-          "uplaypc-s-ubisoft.cdn.ubionline.com.cn",
-          "blizzard.gcdn.cloudn.co.kr",
-          "us.cdn.blizzard.com",
-          "eu.cdn.blizzard.com",
-          "kr.cdn.blizzard.com",
-          "level3.blizzard.com",
-          "level3.ssl.blizzard.com",
-          "blzddist1-a.akamaihd.net",
-          "blzddistkr1-a.akamaihd.net",
-          "gog-cdn.akamaized.net",
-          "gog-cdn-fastly.gog.com",
-          "gog-cdn-fastly-cp77.gog.com",
-          "assets1.xboxlive.com",
-          "assets2.xboxlive.com",
-          "xvcf1.xboxlive.com",
-          "xvcf2.xboxlive.com",
-          "riotcdn.net",
-          "gamedownloads-rockstargames-com.akamaized.net",
-          "content.cdp.bethesda.net",
-          "download.cdp.bethesda.net"
-        ],
+        "rule_set": "geosite-category-game-platforms-download",
         "outbound": "直连"
       },
       {
@@ -798,10 +710,6 @@
         "outbound": "游戏平台"
       },
       {
-        "rule_set": "geosite-category-game-platforms-download@cn",
-        "outbound": "直连"
-      },
-      {
         "rule_set": "geosite-category-games@cn",
         "outbound": "直连"
       },
@@ -811,10 +719,6 @@
       },
       {
         "rule_set": "geosite-category-games-!cn",
-        "outbound": "游戏平台"
-      },
-      {
-        "rule_set": "geosite-category-game-platforms-download",
         "outbound": "游戏平台"
       },
       {
@@ -906,7 +810,6 @@
           "geosite-private",
           "geosite-category-games@cn",
           "geosite-category-games-cn",
-          "geosite-category-game-platforms-download@cn",
           "geosite-category-games-!cn",
           "geosite-category-game-platforms-download",
           "geosite-steam@cn",
