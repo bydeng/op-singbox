@@ -80,9 +80,11 @@ singbox-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键
   sh install.sh yacd-update     更新 Yacd 到上游 gh-pages 最新构建并恢复图标
   sh install.sh rules           手动下载、校验并更新规则集（不设定时任务）
   sh install.sh proxy           添加/选择 GitHub 加速代理（也用于交互菜单第 5 项）
+  sh install.sh sub-add         添加订阅 provider（也用于交互菜单第 6 项）
+  sh install.sh sub-del         删除订阅 provider（也用于交互菜单第 7 项）
 
 选项:
-  --mode full|yacd|yacd-update|rules|proxy
+  --mode full|yacd|yacd-update|rules|proxy|sub-add|sub-del
                                 同一作用（可与 install.sh 后直接跟模式）
   --version <版本>              指定 reF1nd 版本，默认 1.14.6-reF1nd
   --config <目录|tar.gz包>      全量安装时导入私有配置包（含 config.json、
@@ -90,12 +92,13 @@ singbox-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键
   --help                        显示本帮助
 
 环境变量:
-  SINGBOX_INSTALL_MODE=full|yacd|yacd-update|rules|proxy
+  SINGBOX_INSTALL_MODE=full|yacd|yacd-update|rules|proxy|sub-add|sub-del
                                 适合 wget|sh 管道方式（非交互）
   SINGBOX_INSTALL_CONFIG=<路径>      等同 --config
   SINGBOX_INSTALL_API_SECRET=<值>    全新配置的 API secret（任意非空值；也可交互输入）
   SINGBOX_INSTALL_SUBSCRIPTION_URL=<URL>
                                 Debian/Ubuntu 全新安装必填订阅地址（也可交互输入）
+  SINGBOX_INSTALL_SUB_TAG=<标签>  添加/删除订阅时非交互指定 provider 标签
   SINGBOX_VERSION=<版本>        等同 --version
   SINGBOX_SHA256=<sha256>       非默认版本时提供对应 .tar.gz 的 SHA256
   SINGBOX_INSTALL_REPO=<owner/repo>  仓库位置覆盖（默认 bydeng/singbox-install）
@@ -177,7 +180,7 @@ fetch_with_mirror() {
 parse_args() {
 	while [ $# -gt 0 ]; do
 		case "$1" in
-			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy)
+			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy|sub-add|sub-del|add-sub|del-sub)
 				[ -z "$MODE" ] || die "模式重复指定"
 				MODE="$1"; shift ;;
 			--mode)
@@ -205,9 +208,11 @@ parse_args() {
 	done
 	if [ "$MODE" = "update-yacd" ]; then MODE="yacd-update"; fi
 	if [ "$MODE" = "update-rules" ]; then MODE="rules"; fi
+	if [ "$MODE" = "add-sub" ]; then MODE="sub-add"; fi
+	if [ "$MODE" = "del-sub" ]; then MODE="sub-del"; fi
 	case "$MODE" in
-		""|full|yacd|yacd-update|rules|proxy) ;;
-		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules 或 proxy）" ;;
+		""|full|yacd|yacd-update|rules|proxy|sub-add|sub-del) ;;
+		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules、proxy、sub-add、sub-del）" ;;
 	esac
 	SINGBOX_VERSION="${SINGBOX_VERSION#v}"
 }
@@ -259,7 +264,7 @@ trap 'exit 129' HUP
 
 choose_mode() {
 	if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
-		die "非交互环境请指定 full、yacd、yacd-update、rules 或 proxy，例如：sh install.sh full"
+		die "非交互环境请指定 full、yacd、yacd-update、rules、proxy、sub-add 或 sub-del，例如：sh install.sh full"
 	fi
 	printf '\n'
 	printf '\033[1;36m══════════════════════════════════════════════════════════════\033[0m\n'
@@ -272,6 +277,9 @@ choose_mode() {
 	printf '  \033[1;36m维护与设置\033[0m\n'
 	printf '   \033[1;32m4\033[0m  手动更新规则集       /tmp 校验后原子替换，不设定时\n'
 	printf '   \033[1;32m5\033[0m  添加代理             GitHub 下载加速（ddyb / ghp / 自定义）\n'
+	printf '  \033[1;36m订阅管理\033[0m\n'
+	printf '   \033[1;32m6\033[0m  添加订阅             新增 provider 并加入现有策略组\n'
+	printf '   \033[1;32m7\033[0m  删除订阅             移除 provider，至少保留一个\n'
 	printf '   \033[1;32m0\033[0m  退出\n'
 	printf '\033[1;36m──────────────────────────────────────────────────────────────\033[0m\n'
 	if [ -n "$PROXY_PREFIX" ]; then
@@ -279,7 +287,7 @@ choose_mode() {
 	else
 		printf '  GitHub 加速代理：\033[2m未选择（默认下载）\033[0m\n'
 	fi
-	printf '\n  请选择 [0-5]: '
+	printf '\n  请选择 [0-7]: '
 	local choice=""
 	if [ -r /dev/tty ]; then read -r choice < /dev/tty || true; else read -r choice || true; fi
 	case "$choice" in
@@ -288,6 +296,8 @@ choose_mode() {
 		3) MODE=yacd-update ;;
 		4) MODE=rules ;;
 		5) MODE=proxy ;;
+		6) MODE=sub-add ;;
+		7) MODE=sub-del ;;
 		0|"") exit 0 ;;
 		*) die "无效选择：$choice" ;;
 	esac
@@ -817,6 +827,216 @@ ensure_providers_first() {
 	say "配置字段顺序已调整：providers 置顶（配置内容与行为不变）"
 }
 
+valid_subscription_url() {
+	case "$1" in
+		http://?*|https://?*) ;;
+		*) return 1 ;;
+	esac
+	if printf '%s' "$1" | grep -q '[[:space:]]'; then return 1; fi
+	return 0
+}
+
+provider_tag_available() {
+	local cfg="$1" tag="$2"
+	printf '%s' "$tag" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$' || return 1
+	jq -e --arg tag "$tag" '
+		(([.providers[]?.tag] | index($tag)) == null)
+		and (([.outbounds[]?.tag] | index($tag)) == null)
+	' "$cfg" >/dev/null 2>&1 || return 1
+	[ ! -e "$SINGBOX_DIR/$tag.json" ]
+}
+
+build_add_subscription_candidate() {
+	# build_add_subscription_candidate <config> <tag> <url> <candidate>
+	local cfg="$1" tag="$2" url="$3" out="$4"
+	jq --arg tag "$tag" --arg url "$url" --arg path "$SINGBOX_DIR/$tag.json" '
+		.providers = ((.providers // []) + [{
+			type: "remote",
+			tag: $tag,
+			url: $url,
+			path: $path,
+			update_interval: "6h",
+			health_check: {
+				enabled: true,
+				url: "https://www.gstatic.com/generate_204",
+				interval: "10m",
+				timeout: "3s"
+			}
+		}])
+		| .outbounds = ((.outbounds // []) | map(
+			if (.providers | type) == "array" and ((.providers | index($tag)) == null)
+			then .providers += [$tag] else . end
+		))
+		| .providers as $p | {providers: $p} + del(.providers)
+	' "$cfg" > "$out" || die "生成添加订阅候选配置失败（jq）"
+}
+
+build_delete_subscription_candidate() {
+	# build_delete_subscription_candidate <config> <tag> <candidate>
+	local cfg="$1" tag="$2" out="$3"
+	jq --arg tag "$tag" '
+		.providers = ((.providers // []) | map(select(.tag != $tag)))
+		| .outbounds = ((.outbounds // []) | map(
+			if (.providers | type) == "array" then .providers = (.providers - [$tag]) else . end
+		))
+		| .providers as $p | {providers: $p} + del(.providers)
+	' "$cfg" > "$out" || die "生成删除订阅候选配置失败（jq）"
+}
+
+apply_subscription_candidate() {
+	# Validate with the installed sing-box, then atomically replace config.json.
+	local candidate="$1" cfg="$SINGBOX_DIR/config.json" tmp="${SINGBOX_DIR}/config.json.subscription-new.$$"
+	[ -f "$candidate" ] || die "候选配置不存在"
+	"$SB_BIN" check -c "$candidate" > "$WORK_DIR/subscription-check.log" 2>&1 || {
+		cat "$WORK_DIR/subscription-check.log" >&2
+		die "候选配置未通过 sing-box check，原配置未替换"
+	}
+	cp "$candidate" "$tmp" || { rm -f "$tmp"; die "写入候选配置失败"; }
+	chmod 0600 "$tmp" || { rm -f "$tmp"; die "设置配置权限失败"; }
+	mv -f "$tmp" "$cfg" || { rm -f "$tmp"; die "替换 config.json 失败"; }
+	say "配置校验通过并已原子保存"
+}
+
+reload_singbox_if_running() {
+	if ! command -v pidof >/dev/null 2>&1 || ! pidof sing-box >/dev/null 2>&1; then
+		if [ "$PLATFORM" = "debian" ]; then
+			say "sing-box 当前未运行，配置已保存；请手动执行：systemctl start sing-box"
+		else
+			say "sing-box 当前未运行，配置已保存；请手动执行：$SB_INIT start"
+		fi
+		return 0
+	fi
+	if [ "$PLATFORM" = "openwrt" ] && [ -x "$SB_INIT" ]; then
+		"$SB_INIT" reload >/dev/null 2>&1 && { say "sing-box 已热加载"; return 0; }
+	elif [ "$PLATFORM" = "debian" ] && command -v systemctl >/dev/null 2>&1; then
+		systemctl reload sing-box.service >/dev/null 2>&1 && { say "sing-box 已热加载"; return 0; }
+	fi
+	local pids
+	pids=$(pidof sing-box 2>/dev/null || true)
+	if [ -n "$pids" ] && kill -HUP $pids >/dev/null 2>&1; then
+		say "sing-box 已热加载"
+	else
+		warn "配置已保存，但热加载失败；请手动重启 sing-box"
+	fi
+}
+
+do_sub_add() {
+	[ -z "$CONFIG_PACKAGE" ] || die "sub-add 模式不接受 --config"
+	[ -f "$SINGBOX_DIR/config.json" ] || die "未找到 $SINGBOX_DIR/config.json，请先运行 full 安装"
+	[ -x "$SB_BIN" ] || die "未找到 sing-box 可执行文件"
+	prepare_workdir
+	local cfg="$SINGBOX_DIR/config.json" tag="" url="" suggested n attempts=0
+	suggested="sub"; n=2
+	while ! provider_tag_available "$cfg" "$suggested"; do suggested="sub$n"; n=$((n + 1)); done
+	tag="${SINGBOX_INSTALL_SUB_TAG:-}"
+	if [ -n "$tag" ]; then
+		provider_tag_available "$cfg" "$tag" || die "订阅标签格式无效、已存在，或缓存文件 $tag.json 已存在"
+	else
+		if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
+			die "添加订阅需要交互终端，或设置 SINGBOX_INSTALL_SUB_TAG 和 SINGBOX_INSTALL_SUBSCRIPTION_URL"
+		fi
+		while [ "$attempts" -lt 3 ]; do
+			attempts=$((attempts + 1))
+			printf '\n[singbox-install] 添加订阅：标签只允许字母、数字、点、下划线、连字符\n' > /dev/tty
+			printf '订阅标签 [%s]: ' "$suggested" > /dev/tty
+			tag=""
+			IFS= read -r tag < /dev/tty || tag=""
+			[ -n "$tag" ] || tag="$suggested"
+			if provider_tag_available "$cfg" "$tag"; then break; fi
+			warn "标签格式无效、已存在，或缓存文件 $tag.json 已存在，请重试"
+			tag=""
+		done
+		[ -n "$tag" ] || die "未输入有效的订阅标签，操作已取消"
+	fi
+	url="${SINGBOX_INSTALL_SUBSCRIPTION_URL:-}"
+	if [ -n "$url" ]; then
+		valid_subscription_url "$url" || die "SINGBOX_INSTALL_SUBSCRIPTION_URL 格式无效（需要 http:// 或 https://，且不含空白）"
+	else
+		attempts=0
+		while [ "$attempts" -lt 3 ]; do
+			attempts=$((attempts + 1))
+			printf '\n[singbox-install] 请输入订阅 “%s” 的 URL（输入不回显）\n' "$tag" > /dev/tty
+			printf '订阅 URL: ' > /dev/tty
+			read_masked_tty
+			url="$MASKED_VALUE"; MASKED_VALUE=""
+			if valid_subscription_url "$url"; then break; fi
+			url=""
+			warn "订阅 URL 格式无效（需要 http:// 或 https://，且不含空白），请重试"
+		done
+		[ -n "$url" ] || die "未输入有效的订阅 URL，操作已取消"
+	fi
+	init_backup
+	snapshot_path "$cfg" "config.json"
+	ROLLBACK_ARMED=1
+	say "备份原配置到 $BACKUP_DIR"
+	build_add_subscription_candidate "$cfg" "$tag" "$url" "$WORK_DIR/subscription-added.json"
+	ensure_providers_first "$WORK_DIR/subscription-added.json" >/dev/null 2>&1 || true
+	apply_subscription_candidate "$WORK_DIR/subscription-added.json"
+	ROLLBACK_ARMED=0
+	say "订阅已添加：$tag（URL 不回显、不写入日志）；已加入现有策略组的 providers 列表"
+	reload_singbox_if_running
+}
+
+do_sub_del() {
+	[ -z "$CONFIG_PACKAGE" ] || die "sub-del 模式不接受 --config"
+	[ -f "$SINGBOX_DIR/config.json" ] || die "未找到 $SINGBOX_DIR/config.json，请先运行 full 安装"
+	[ -x "$SB_BIN" ] || die "未找到 sing-box 可执行文件"
+	prepare_workdir
+	local cfg="$SINGBOX_DIR/config.json" count tag="" choice list="$WORK_DIR/provider-tags.list" cache_path i p
+	count=$(jq -r '(.providers // []) | length' "$cfg" 2>/dev/null || echo 0)
+	if [ "$count" -le 1 ]; then
+		die "当前只有 ${count} 个 provider；至少保留一个，不能删除最后一个订阅"
+	fi
+	jq -r '.providers[]?.tag' "$cfg" > "$list" || die "读取订阅列表失败"
+	tag="${SINGBOX_INSTALL_SUB_TAG:-}"
+	if [ -n "$tag" ]; then
+		jq -e --arg tag "$tag" '[.providers[]? | select(.tag == $tag)] | length == 1' "$cfg" >/dev/null 2>&1 || die "未找到 tag 为 “$tag” 的订阅"
+	else
+		if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
+			die "删除订阅需要交互终端，或设置 SINGBOX_INSTALL_SUB_TAG"
+		fi
+		i=0
+		printf '\n[singbox-install] 删除订阅：请选择要移除的 provider\n' > /dev/tty
+		while IFS= read -r p; do
+			i=$((i + 1))
+			printf '  %s) %s\n' "$i" "$p" > /dev/tty
+		done < "$list"
+		printf '  0) 取消\n  请选择 [0-%s]: ' "$i" > /dev/tty
+		choice=""
+		IFS= read -r choice < /dev/tty || choice=""
+		case "$choice" in
+			0|"") say "已取消删除订阅"; return 0 ;;
+			*[!0-9]*) die "无效选择：$choice" ;;
+		esac
+		if [ "$choice" -lt 1 ] || [ "$choice" -gt "$i" ]; then die "无效选择：$choice"; fi
+		tag=$(sed -n "${choice}p" "$list")
+	fi
+	cache_path=$(jq -r --arg tag "$tag" '.providers[]? | select(.tag == $tag) | .path // empty' "$cfg" | head -n 1)
+	init_backup
+	snapshot_path "$cfg" "config.json"
+	ROLLBACK_ARMED=1
+	say "备份原配置到 $BACKUP_DIR"
+	build_delete_subscription_candidate "$cfg" "$tag" "$WORK_DIR/subscription-removed.json"
+	apply_subscription_candidate "$WORK_DIR/subscription-removed.json"
+	ROLLBACK_ARMED=0
+	if [ -n "$cache_path" ]; then
+		case "$cache_path" in
+			"$SINGBOX_DIR"/*.json)
+				local rest="${cache_path#"$SINGBOX_DIR"/}"
+				case "$rest" in
+					*/*|*..*|"") warn "缓存路径异常，已跳过清理：$cache_path" ;;
+					*)
+						if [ -f "$cache_path" ] && [ ! -L "$cache_path" ]; then
+							rm -f "$cache_path" && say "已清理订阅缓存：$cache_path"
+						fi ;;
+				esac ;;
+			*) warn "缓存路径不在 $SINGBOX_DIR 下，已跳过清理" ;;
+		esac
+	fi
+	say "订阅已删除：$tag；已从所有策略组的 providers 引用中移除"
+	reload_singbox_if_running
+}
+
 prepare_singbox_dir() {
 	mkdir -p "$SINGBOX_DIR" || die "无法创建 $SINGBOX_DIR"
 	if [ -n "$CONFIG_PACKAGE" ]; then
@@ -1269,11 +1489,16 @@ if [ "$MODE" = "proxy" ]; then
 	manage_proxy
 	exit 0
 fi
-bootstrap_if_needed "$@"
+case "$MODE" in
+	sub-add|sub-del) ;;
+	*) bootstrap_if_needed "$@" ;;
+esac
 case "$MODE" in
 	full) do_full ;;
 	yacd) do_yacd ;;
 	yacd-update) do_yacd_update ;;
 	rules) do_rules_update ;;
+	sub-add) do_sub_add ;;
+	sub-del) do_sub_del ;;
 	*) die "无效模式：$MODE" ;;
 esac

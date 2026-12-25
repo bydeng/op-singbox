@@ -82,6 +82,10 @@ grep -q 'PROXY_DEFAULT_2="https://ghp.ddyb.cc/"' install.sh || fail "default Git
 grep -q 'manage_proxy' install.sh || fail "proxy menu handler missing"
 grep -q 'GITHUB_PROXY_PREFIX' assets/rules/singbox-install-update-rules || fail "rule updater must honor selected GitHub proxy"
 grep -q 'github_proxy_download_target' install.sh || fail "codeload-to-github archive proxy rewrite missing"
+grep -q 'MODE=sub-add' install.sh || fail "interactive menu add-subscription option missing"
+grep -q 'MODE=sub-del' install.sh || fail "interactive menu delete-subscription option missing"
+grep -q 'sub-add) do_sub_add' install.sh || fail "add-subscription mode dispatch missing"
+grep -q 'sub-del) do_sub_del' install.sh || fail "delete-subscription mode dispatch missing"
 
 # Bootstrap downloads must be bounded and prefer the mirror to avoid an
 # indefinite "downloading from GitHub" state on constrained networks.

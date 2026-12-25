@@ -54,6 +54,8 @@ sh /tmp/singbox-install.sh
 3. **更新 Yacd**：从 `MetaCubeX/Yacd` 上游 `gh-pages` 拉取最新构建，备份并替换前端，自动重新注入策略组图标，不动 sing-box 配置和进程。
 4. **手动更新规则集**：下载到 `/tmp`，完整校验后原子替换本地规则；不创建任何定时任务，不影响订阅/服务设置。
 5. **添加代理**：选择 GitHub 加速代理。默认内置 `https://github.ddyb.cc/` 和 `https://ghp.ddyb.cc/`，也可添加自定义前缀；选中后，运行脚本的 GitHub 下载都会先添加该前缀。
+6. **添加订阅**：输入 provider 标签和订阅 URL，新增 remote provider 并加入现有策略组。
+7. **删除订阅**：选择已有 provider 删除，同时从策略组引用和本地缓存中移除。
 
 非交互：
 
@@ -63,9 +65,11 @@ sh install.sh yacd
 sh install.sh yacd-update
 sh install.sh rules
 sh install.sh proxy
+sh install.sh sub-add
+sh install.sh sub-del
 ```
 
-`update-yacd` 是 `yacd-update` 的等价别名；`update-rules` 是 `rules` 的等价别名。
+`update-yacd` 是 `yacd-update` 的等价别名；`update-rules` 是 `rules` 的等价别名；`add-sub` / `del-sub` 分别是 `sub-add` / `sub-del` 的别名。
 
 如果当前环境里脚本旁边没有 `assets/`，会自动从本仓库下载源码 tarball 后继续执行。
 非交互模式可通过环境变量传入（用于 `wget | sh`）：
@@ -107,6 +111,34 @@ SINGBOX_INSTALL_MODE=yacd sh /tmp/singbox-install.sh
 选中代理失败或超时时，会回退默认直连/镜像策略；下载后的 SHA256 或规则候选配置校验不会被跳过。设置后从主菜单选择其他模式，本次下载立即使用新代理；即使脚本已经启动，也不用先退出重跑。
 
 临时覆盖可设置 `SINGBOX_INSTALL_GITHUB_PROXY=<前缀>`（设为空字符串可临时禁用）。该环境变量只影响当前进程，不改已保存的选择。
+
+## 订阅管理（添加订阅 / 删除订阅）
+
+脚本菜单第 6、7 项或命令行：
+
+```sh
+sh install.sh sub-add
+sh install.sh sub-del
+```
+
+### 添加订阅
+
+- 提示 provider 标签，默认依次建议 `sub`、`sub2`、`sub3`…；只允许字母、数字、`.`、`_`、`-`，最长 32 字符
+- 提示订阅 URL（输入不回显）；支持 http:// 或 https://，不允许空白，URL 不写入日志
+- 为新 provider 自动创建 `/etc/singbox/<tag>.json` 缓存路径并配置 6 小时更新、健康检查
+- 把新 tag 追加到所有现有 `providers` 策略组的引用列表，不会替换旧 provider
+- 变更前把原配置备份到 `/root/singbox-install-backups/`，写入前用 `sing-box check` 验证候选配置，成功后原子替换
+- service 正在运行则用 init/systemd reload 热加载；未运行时只保存配置并提示手动启动，不自动启动
+- 非交互可用 `SINGBOX_INSTALL_SUB_TAG=<tag>`、`SINGBOX_INSTALL_SUBSCRIPTION_URL=<url>`
+
+### 删除订阅
+
+- 列出当前所有 provider 标签供选择，不显示 URL
+- 至少保留一个 provider；只剩一个时拒绝删除最后一个
+- 删除 provider 定义，并从所有策略组的 `providers` 列表中移除该 tag
+- 清理对应的 `/etc/singbox/<tag>.json` 订阅缓存（只允许该目录下的普通 JSON 文件）
+- 同样先备份原配置、验证候选配置、原子写回，再按运行状态热加载或等待手动启动
+- 非交互可用 `SINGBOX_INSTALL_SUB_TAG=<tag>`
 
 ## Debian / Ubuntu 支持
 
