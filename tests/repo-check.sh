@@ -78,6 +78,12 @@ done
 grep -A1 '"rule_set": "geosite-steam"' config/config.example.json | grep -q '"outbound": "游戏平台"' || fail "Steam non-CN rule must use game-platform group"
 grep -A1 '"domain_suffix": \[' config/config.example.json | grep -q '"steamcontent.com"' || fail "Steam download CDN direct rule missing"
 [ "$(grep -c '"steamcontent.com"' config/config.example.json)" = 2 ] || fail "Steam download CDN must be direct in route and DNS"
+for domain in 'download.epicgames.com' 'origin-a.akamaihd.net' 'ubisoftconnect.cdn.ubi.com' 'us.cdn.blizzard.com' 'gog-cdn.akamaized.net' 'assets1.xboxlive.com' 'riotcdn.net' 'gamedownloads-rockstargames-com.akamaized.net' 'download.cdp.bethesda.net'; do
+	[ "$(grep -c "\"$domain\"" config/config.example.json)" = 2 ] || fail "cross-platform download CDN must be direct in route and DNS: $domain"
+done
+for domain in 'dl.playstation.net' 'download2.epicgames.com' 'download3.epicgames.com' 'download4.epicgames.com'; do
+	if grep -q "\"$domain\"" config/config.example.json; then fail "unreachable CDN must stay on proxy fallback: $domain"; fi
+done
 
 # Multi-NIC/multi-subnet coverage must stay interface-agnostic.
 grep -q '"auto_route": true' config/config.example.json || fail "TUN auto_route missing"

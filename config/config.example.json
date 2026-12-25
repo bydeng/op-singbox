@@ -96,9 +96,6 @@
           "steam.ru.qtlglb.com",
           "edge.steam-dns.top.comcast.net",
           "download.epicgames.com",
-          "download2.epicgames.com",
-          "download3.epicgames.com",
-          "download4.epicgames.com",
           "fastly-download.epicgames.com",
           "epicgames-download1.akamaized.net",
           "egdownload.fastly-edge.com",
@@ -130,8 +127,7 @@
           "riotcdn.net",
           "gamedownloads-rockstargames-com.akamaized.net",
           "content.cdp.bethesda.net",
-          "download.cdp.bethesda.net",
-          "dl.playstation.net"
+          "download.cdp.bethesda.net"
         ],
         "server": "ali"
       },
@@ -758,9 +754,6 @@
           "steam.ru.qtlglb.com",
           "edge.steam-dns.top.comcast.net",
           "download.epicgames.com",
-          "download2.epicgames.com",
-          "download3.epicgames.com",
-          "download4.epicgames.com",
           "fastly-download.epicgames.com",
           "epicgames-download1.akamaized.net",
           "egdownload.fastly-edge.com",
@@ -792,8 +785,7 @@
           "riotcdn.net",
           "gamedownloads-rockstargames-com.akamaized.net",
           "content.cdp.bethesda.net",
-          "download.cdp.bethesda.net",
-          "dl.playstation.net"
+          "download.cdp.bethesda.net"
         ],
         "outbound": "直连"
       },
