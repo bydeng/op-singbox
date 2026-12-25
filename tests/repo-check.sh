@@ -52,6 +52,14 @@ if grep -q 'bootstrap-direct' config/config.example.json install.sh assets/luci/
 grep -q 'OP_SINGBOX_API_SECRET' install.sh || fail "missing install-time API secret input"
 grep -q 'WAIT_FOR_SUBSCRIPTION=1' install.sh || fail "missing manual-start state for fresh OpenWrt"
 
+# Multi-NIC/multi-subnet coverage must stay interface-agnostic.
+grep -q '"auto_route": true' config/config.example.json || fail "TUN auto_route missing"
+grep -q '"auto_redirect": true' config/config.example.json || fail "TUN auto_redirect missing"
+if grep -q -E '"include_interface"|"exclude_interface"' config/config.example.json; then fail "template must not restrict TUN ingress interfaces"; fi
+grep -q 'report_multilan_coverage' install.sh || fail "multi-LAN coverage report missing"
+grep -q '^net.ipv4.conf.default.forwarding = 1$' assets/sysctl/99-singbox.conf || fail "IPv4 default forwarding missing"
+grep -q '^net.ipv6.conf.default.forwarding = 1$' assets/sysctl/99-singbox.conf || fail "IPv6 default forwarding missing"
+
 # A private config or cache must never be present.
 for forbidden in config/config.json config/sub.json config/xbsj.json config/cache.db; do
 	[ ! -e "$forbidden" ] || fail "private runtime file must not be in repo: $forbidden"

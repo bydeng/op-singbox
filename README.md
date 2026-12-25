@@ -6,6 +6,7 @@
 
 - sing-box **reF1nd fork**（必须是 reF1nd，官方版不支持配置里的 `providers`）
 - TUN 透明代理 + 混合代理的完整配置结构（providers、策略组、rules、DNS/FakeIP）
+- 多网卡 / 多网段透明代理：入口接口不写死、不限制，两个及以上 LAN 网段同时生效
 - OpenWrt procd 服务 / Debian、Ubuntu systemd 服务、开机自启、重载、依赖检查
 - OpenWrt 自定义 LuCI 管理页 **luci-app-singbox**；Debian/Ubuntu 直接使用 sing-box 内置 API 提供的 Yacd/dashboard
 - Yacd 策略组图标注入，可在 Yacd 更新后单独恢复；也可一键更新 Yacd 到上游最新构建并自动恢复图标
@@ -171,6 +172,43 @@ LuCI 管理页功能：运行状态、启动/停止/重启、开机自启、版�
 
 sing-box 的 TUN 自动重定向还依赖系统 nftables 能力；OpenWrt 25 的 firewall4 默认环境已具备对应内核模块，Debian/Ubuntu 由 `nftables` 包和发行版内核提供。
 
+## 多网卡 / 多网段透明代理
+
+模板和安装脚本**不写死 LAN 接口名、IP 或 CIDR**，因此没有“第二个网段需要额外加白名单”的步骤。例如一台机器同时有 `192.168.200.150/24` 和 `192.168.3.150/24` 两个网段（可在同一网桥的多个 IP，也可在不同物理网卡）：
+
+- TUN 配置固定为 `auto_route: true` + `auto_redirect: true`
+- 不设置 `include_interface` / `exclude_interface`，即默认对所有入口接口生效
+- sing-box 启动时自动把本机全部直连网段（含第二个、第三个 LAN）加入 nftables 本地地址集合，不绕过本地网络
+- 全量安装写入 IPv4/IPv6 全局转发，并为新建接口设置 `conf.default.forwarding = 1`
+- 全量安装会打印多网段覆盖检查结果；若已有自定义配置含接口白名单/排除项，会警告只覆盖所列接口
+
+`route.auto_detect_interface: true` 只用于自动选择出站默认路由接口，**不会限制入口网卡数量**。多 WAN 的复杂策略路由/负载均衡不属于本脚本自动配置范围。
+
+设备侧仍需满足：
+
+- 每个网段的客户端把网关指向该网段内的路由器 IP（需要 DHCP 时自行在对应接口开启 DHCP）
+- 每个 LAN 接口允许转发；OpenWrt 可把第二 LAN 放进 `lan` 防火墙区域或添加对应的 forward 规则。sing-box 的 `auto_redirect` 会向 fw4 注入 TUN 放行规则
+- Debian/Ubuntu 若启用了 ufw/nftables 自定义转发策略，需要允许这些 LAN 到 TUN/外网的转发
+- 在 sing-box 运行期间新增/修改网卡 IP 或网段后，重启一次 sing-box 以重建 nftables 本地网段集合和策略路由：
+
+```sh
+# OpenWrt
+/etc/init.d/sing-box restart
+# Debian / Ubuntu
+sudo systemctl restart sing-box
+```
+
+验证时可在路由器查看：
+
+```sh
+ip -4 addr show
+ip -4 route
+ip rule
+nft list table inet sing-box
+```
+
+`nft list table inet sing-box` 的 `inet4_local_address_set` 应同时出现两个 LAN 网段；规则中没有 `iifname "br-lan"` 之类的单接口限制。
+
 ## 架构、版本与校验
 
 | 架构 | reF1nd 资产 | SHA256（默认 1.14.6-reF1nd，压缩包） |
@@ -277,6 +315,7 @@ B=/root/op-singbox-backups/<时间戳-PID>
 - 已在 OpenWrt 25.12.2 aarch64 实机验证现有部署的 LuCI、Yacd 图标注入模式及全量脚本幂等安装
 - 已在 OpenWrt 25.12.2 aarch64 实测 `yacd-update`：更新到 `MetaCubeX/Yacd` 上游 gh-pages 最新构建，新版 Tailwind DOM 中 29 个图标全部生效，`metacubexd` 保留，配置哈希与 sing-box PID 不变；连续运行 hash 稳定
 - 已在 OpenWrt aarch64 实机验证初始配置生成函数：安装时输入的 API secret 同时写入两个 API、无占位符、无 providers、30 个 outbounds、`sing-box check` 通过；模拟订阅 URL 导入后 provider 为 `sub`、16 个策略组引用正确且不存在任何 bootstrap 直连回退
+- 已在 OpenWrt aarch64 实机临时增加第二个 LAN 地址 `192.168.253.1/24` 并重启 sing-box：`inet4_local_address_set` 自动同时包含原 LAN、WAN 和第二个网段，入口链没有 `iifname "br-lan"` 单接口限制；删除地址并重启后第二网段自动从集合移除，配置哈希始终不变
 - x86_64 走同一段 POSIX Shell 逻辑，仅 sing-box 资产名/SHA256/架构检测不同；尚未在真实 x86_64 OpenWrt 设备上做整机实装
 - Debian / Ubuntu 分支已加入 systemd 服务、apt 依赖、systemd 路径卸载/回滚逻辑，并通过 POSIX Shell 语法与仓库自检；当前构建环境没有 Debian/Ubuntu 实机或 systemd 虚拟机，**尚未做真机 full 实装验证**
 

@@ -819,6 +819,25 @@ wait_for_singbox() {
 	pidof sing-box >/dev/null 2>&1
 }
 
+report_multilan_coverage() {
+	# auto_route + auto_redirect with no include_interface/exclude_interface is
+	# intentionally interface-agnostic: sing-box inserts the local subnet set
+	# itself and redirects forwarded traffic from every ingress interface.
+	local conf="$1"
+	[ -r "$conf" ] || return 0
+	command -v jq >/dev/null 2>&1 || return 0
+	if jq -e '[.inbounds[]? | select(.type == "tun" and .auto_route == true and .auto_redirect == true)] | length > 0' "$conf" >/dev/null 2>&1; then
+		say "多网卡/多网段：TUN 已启用 auto_route + auto_redirect"
+	else
+		warn "未检测到同时启用 auto_route + auto_redirect 的 TUN 入站；多网段透明代理可能不完整"
+	fi
+	if jq -e '[.inbounds[]? | select(.type == "tun") | .include_interface[]?, .exclude_interface[]?] | length > 0' "$conf" >/dev/null 2>&1; then
+		warn "配置含 include_interface/exclude_interface；透明代理仅覆盖所列入口网卡，请确认每个网段对应网卡均已列入"
+	else
+		say "透明代理入口接口：未限制（默认覆盖全部网卡/全部网段，无需填写第二网段或接口名）"
+	fi
+}
+
 do_full() {
 	if [ "$PLATFORM" = "debian" ]; then
 		command -v systemctl >/dev/null 2>&1 || die "Debian/Ubuntu 全量安装需要 systemd（systemctl 未找到）"
@@ -868,6 +887,7 @@ do_full() {
 	if [ -f "$SINGBOX_DIR/ui/index.html" ]; then
 		inject_yacd
 	fi
+	report_multilan_coverage "$SINGBOX_DIR/config.json"
 
 	if [ "$CONFIG_DEPLOYED" = 1 ]; then
 		"$SB_BIN" check -c "$SINGBOX_DIR/config.json" > "$WORK_DIR/check.log" 2>&1 || { cat "$WORK_DIR/check.log" >&2; die "sing-box check 失败"; }
