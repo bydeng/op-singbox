@@ -1,6 +1,6 @@
 #!/bin/sh
-# singbox-install: download and atomically replace local rule-set caches.
-# Scheduled at 05:00 by OpenWrt crontab / Debian cron.d.
+# Manual rule-set updater: download, validate, then atomically replace local
+# caches. It is intentionally not scheduled by the installer.
 set -u
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
@@ -180,7 +180,7 @@ log "installed $installed validated rule sets atomically"
 
 if [ "$MIGRATING" = 1 ]; then
 	# Prepare final config pointing at the live cache, validate it, then replace
-	# config.json by rename. Keep the source manifest for future 05:00 runs.
+	# config.json by rename. Keep the source manifest for future manual runs.
 	jq --arg dir "$RULES_DIR" '
 		.route.rule_set |= map(
 			if .type == "remote" then

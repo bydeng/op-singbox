@@ -12,7 +12,7 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 [ -f assets/systemd/singbox-wait-wan ] || fail "systemd WAN wait helper missing"
 [ -f assets/debian/singbox-install-backup.cron ] || fail "Debian cron file missing"
 [ -f assets/rules/singbox-install-update-rules ] || fail "rule updater missing"
-[ -f assets/debian/singbox-install-rules.cron ] || fail "Debian rule-update cron missing"
+[ ! -e assets/debian/singbox-install-rules.cron ] || fail "rule-update cron asset must not exist"
 
 # Syntax checks (ash is enough for install.sh).
 sh -n install.sh || fail "install.sh syntax"
@@ -66,10 +66,10 @@ grep -q 'report_multilan_coverage' install.sh || fail "multi-LAN coverage report
 grep -q '^net.ipv4.conf.default.forwarding = 1$' assets/sysctl/99-singbox.conf || fail "IPv4 default forwarding missing"
 grep -q '^net.ipv6.conf.default.forwarding = 1$' assets/sysctl/99-singbox.conf || fail "IPv6 default forwarding missing"
 
-# Rule-set maintenance: daily at 05:00, download to /tmp and stage before the
-# live files are replaced only after candidate validation.
-grep -q '^0 5 \* \* \* ' assets/debian/singbox-install-rules.cron || fail "Debian rule cron is not at 05:00"
-grep -q 'printf '\''0 5 \* \* \* ' install.sh || fail "OpenWrt rule cron is not at 05:00"
+# Rule-set maintenance is manual-only: keep safe /tmp download + validation,
+# but do not install or retain a scheduled rule-update task.
+if grep -q '^0 5 \* \* \* ' install.sh assets/debian/*.cron; then fail "scheduled rule-update cron must be removed"; fi
+grep -q 'cron.d/singbox-install-rules' install.sh || fail "installer must clean previously scheduled rule cron"
 grep -q 'WORK="/tmp/singbox-install-rules.\$\$"' assets/rules/singbox-install-update-rules || fail "rule downloads must use /tmp"
 grep -q 'candidate sing-box check failed' assets/rules/singbox-install-update-rules || fail "rule candidate validation missing"
 grep -q 'RULES_UPDATER=' install.sh || fail "rule updater install path missing"

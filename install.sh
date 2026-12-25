@@ -820,22 +820,10 @@ install_full_files() {
 				printf '30 3 * * * /root/singbox_backup/backup.sh >> /root/singbox_backup/backup.log 2>&1\n'
 			} >> /etc/crontabs/root || die "写入 crontab 失败"
 		fi
-		if ! grep -Fq '/usr/libexec/singbox-install-update-rules' /etc/crontabs/root; then
-			printf '\n# singbox-install: daily rule-set update at 05:00\n' >> /etc/crontabs/root || die "写入规则更新 crontab 失败"
-			printf '0 5 * * * %s >> /var/log/singbox-install-rules-update.log 2>&1\n' "$RULES_UPDATER" >> /etc/crontabs/root || die "写入规则更新 crontab 失败"
-		fi
-		# Drop only brand-owned legacy comments/rule-updater lines. The unchanged
-		# generic backup task line (same path) is kept as-is.
-		if grep -q -E '^# op-singbox:|/usr/libexec/op-singbox-update-rules' /etc/crontabs/root; then
-			awk '!/^# op-singbox:/ && !/\/usr\/libexec\/op-singbox-update-rules/ { print }' /etc/crontabs/root > /etc/crontabs/root.singbox-install.$$ || die "清理旧版 crontab 失败"
-			chmod 0600 /etc/crontabs/root.singbox-install.$$ || die "设置新 crontab 权限失败"
-			mv -f /etc/crontabs/root.singbox-install.$$ /etc/crontabs/root || die "写入新 crontab 失败"
-		fi
 		chmod 0600 /etc/crontabs/root
 	else
 		# Debian/Ubuntu: a dedicated cron.d file; no OpenWrt LuCI/rpcd files.
 		install_file "$ASSET_DIR/debian/singbox-install-backup.cron" "/etc/cron.d/singbox-install-backup" 0644
-		install_file "$ASSET_DIR/debian/singbox-install-rules.cron" "/etc/cron.d/singbox-install-rules" 0644
 		systemctl daemon-reload || die "systemctl daemon-reload 失败"
 		systemctl enable --now cron.service >/dev/null 2>&1 || warn "cron.service 启用/启动失败，请检查系统 cron"
 	fi
@@ -854,10 +842,21 @@ install_full_files() {
 
 remove_legacy_runtime_names() {
 	# Only called after the new install has fully succeeded and rollback is no
-	# longer armed. Old backups under /root/op-singbox-backups are intentionally
-	# left untouched as recovery history.
+	# longer armed. Rule updates are manual-only now: remove every previously
+	# installed scheduled rule-update entry (new and legacy names). Old backups
+	# under /root/op-singbox-backups are intentionally left as recovery history.
+	if [ "$PLATFORM" = "openwrt" ] && [ -f /etc/crontabs/root ]; then
+		if grep -q -E 'daily rule-set update|/usr/libexec/(op-singbox|singbox-install)-update-rules' /etc/crontabs/root; then
+			awk 'index($0,"daily rule-set update")==0 && index($0,"/usr/libexec/op-singbox-update-rules")==0 && index($0,"/usr/libexec/singbox-install-update-rules")==0 { print }' \
+				/etc/crontabs/root > /etc/crontabs/root.singbox-install.$$ || die "取消规则定时任务失败"
+			chmod 0600 /etc/crontabs/root.singbox-install.$$ || die "设置新 crontab 权限失败"
+			mv -f /etc/crontabs/root.singbox-install.$$ /etc/crontabs/root || die "写入新 crontab 失败"
+			if [ -x /etc/init.d/cron ]; then /etc/init.d/cron restart >/dev/null 2>&1 || warn "cron 重启失败，规则定时任务可能仍在内存中运行"; fi
+		fi
+	fi
 	if [ "$PLATFORM" = "debian" ]; then
-		rm -f /etc/cron.d/op-singbox-backup /etc/cron.d/op-singbox-rules
+		rm -f /etc/cron.d/singbox-install-rules /etc/cron.d/op-singbox-rules
+		rm -f /etc/cron.d/op-singbox-backup
 	fi
 	rm -f "$LEGACY_RULES_UPDATER"
 }
@@ -916,7 +915,6 @@ do_full() {
 		snapshot_path "/etc/systemd/system/multi-user.target.wants/sing-box.service" "sing-box-wants.service"
 		snapshot_path "/usr/local/libexec/singbox-wait-wan" "singbox-wait-wan"
 		snapshot_path "/etc/cron.d/singbox-install-backup" "singbox-install-backup.cron"
-		snapshot_path "/etc/cron.d/singbox-install-rules" "singbox-install-rules.cron"
 		if systemctl is-enabled --quiet sing-box.service >/dev/null 2>&1; then WAS_ENABLED=1; else WAS_ENABLED=0; fi
 	fi
 	if pidof sing-box >/dev/null 2>&1; then WAS_RUNNING=1; else WAS_RUNNING=0; fi
@@ -942,7 +940,7 @@ do_full() {
 	if [ -x "$RULES_UPDATER" ]; then
 		say "准备规则集缓存：下载到 /tmp → 完整验证 → 原子替换（失败不会影响当前配置/服务）"
 		if ! "$RULES_UPDATER"; then
-			warn "首次规则缓存更新失败；保留当前 remote/local 规则配置，安装继续，05:00 cron 将重试"
+			warn "首次规则缓存更新失败；保留当前 remote/local 规则配置，安装继续；不会自动重试，可稍后手动运行 $RULES_UPDATER"
 		fi
 	fi
 

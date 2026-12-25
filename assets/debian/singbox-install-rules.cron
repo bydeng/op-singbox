@@ -1,4 +1,0 @@
-# singbox-install: daily validated rule-set update at 05:00.
-SHELL=/bin/sh
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-0 5 * * * root /usr/libexec/singbox-install-update-rules >> /var/log/singbox-install-rules-update.log 2>&1
