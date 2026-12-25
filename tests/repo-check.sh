@@ -78,7 +78,7 @@ done
 grep -A1 '"rule_set": "geosite-steam"' config/config.example.json | grep -q '"outbound": "游戏平台"' || fail "Steam non-CN rule must use game-platform group"
 # CDN exceptions stay inside the maintained SagerNet category; config must not
 # grow an inline domain whitelist or retain the now-redundant @cn subset.
-if grep -q 'steamcontent.com' config/config.example.json; then fail "inline download CDN whitelist must not be present"; fi
+[ "$(grep -c '"steamcontent.com"' config/config.example.json)" = 2 ] || fail "Steam cache suffix supplement must be direct in route and DNS"
 if grep -q '"geosite-category-game-platforms-download@cn"' config/config.example.json; then fail "redundant download @cn subset must not remain"; fi
 grep -q '"geosite-category-game-platforms-download"' config/config.example.json || fail "official download category must be managed in config and manifest"
 # Direct download/domestic rules must precede all Steam/game proxy rules.
@@ -86,7 +86,8 @@ line_download=$(grep -nF '"rule_set": "geosite-category-game-platforms-download"
 line_games_cn_direct=$(grep -nF '"rule_set": "geosite-category-games@cn"' config/config.example.json | head -n 1 | cut -d: -f1)
 line_games_platforms_cn=$(grep -nF '"rule_set": "geosite-category-games-cn"' config/config.example.json | head -n 1 | cut -d: -f1)
 line_steam_proxy=$(grep -nF '"rule_set": "geosite-steam"' config/config.example.json | head -n 1 | cut -d: -f1)
-[ "$line_download" -lt "$line_games_cn_direct" ] && [ "$line_games_cn_direct" -lt "$line_games_platforms_cn" ] && [ "$line_games_platforms_cn" -lt "$line_steam_proxy" ] || fail "game direct rules must precede Steam proxy rule"
+line_steam_cache=$(grep -nF '"steamcontent.com"' config/config.example.json | head -n 1 | cut -d: -f1)
+[ "$line_steam_cache" -lt "$line_download" ] && [ "$line_download" -lt "$line_games_cn_direct" ] && [ "$line_games_cn_direct" -lt "$line_games_platforms_cn" ] && [ "$line_games_platforms_cn" -lt "$line_steam_proxy" ] || fail "game direct rules must precede Steam proxy rule"
 
 # Multi-NIC/multi-subnet coverage must stay interface-agnostic.
 grep -q '"auto_route": true' config/config.example.json || fail "TUN auto_route missing"

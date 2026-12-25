@@ -86,6 +86,12 @@
         "rewrite_ttl": 1
       },
       {
+        "domain_suffix": [
+          "steamcontent.com"
+        ],
+        "server": "ali"
+      },
+      {
         "rule_set": [
           "fakeipfilter-cn",
           "geosite-cn",
@@ -695,6 +701,12 @@
       },
       {
         "rule_set": "geosite-private",
+        "outbound": "直连"
+      },
+      {
+        "domain_suffix": [
+          "steamcontent.com"
+        ],
         "outbound": "直连"
       },
       {

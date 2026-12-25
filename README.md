@@ -184,11 +184,14 @@ sh install.sh update-template
 
 `GLOBAL` 中的旧 `Steam` 入口同步替换为 `游戏平台`。游戏规则位于 `geosite-private` 之后、AI / Microsoft 等其他功能规则之前，因此 Xbox 等与 Microsoft 重叠的游戏域名会先进入游戏分流。
 
-平台/服务分类和下载 CDN 都来自 SagerNet/sing-geosite 的官方规则集。**配置中不在 `route.rules` 或 `dns.rules` 逐条写 CDN 域名**；下载规则直接使用官方 `geosite-category-game-platforms-download` 并放到平台代理规则之前。原先的内联域名白名单和已被完整规则集覆盖的 `geosite-category-game-platforms-download@cn` 子集均已删除。
+平台/服务分类和下载 CDN 主要来自 SagerNet/sing-geosite 的官方规则集。**配置中不再逐条写各平台 CDN 域名**；下载规则主体直接使用官方 `geosite-category-game-platforms-download` 并放到平台代理规则之前。原先的 45 条内联白名单和已被完整规则集覆盖的 `geosite-category-game-platforms-download@cn` 子集均已删除。
+
+仅保留一个最小补充：当前上游 `geosite-category-game-platforms-download` SRS 快照缺少 Steam 的 `cache10-hkg1`、`cache11-hkg1`、`cache12-hkg1` 等新节点（`geosite-steam` 能匹配它们，所以会走代理）。因此在该规则集之前加一条 `domain_suffix: steamcontent.com → 直连` 并用国内 DNS 解析，覆盖全部现有及后续 `cacheN-*.steamcontent.com` 下载主机。实测 `cache10-hkg1/cache11-hkg1` 确实不在官方下载 SRS 中，而 `cache6-hkg1/cache10-tyo3` 在；这个单后缀是必要的上游缺口兜底，不是逐平台白名单。
 
 | 顺序 | 规则集 | 去向 | 覆盖与原因 |
 |---:|---|---|---|
-| 1 | `geosite-category-game-platforms-download` | 直连 | 官方游戏下载 CDN 分类，跨 Steam/Epic/EA/Ubisoft/Blizzard/GOG/Xbox/Riot/Rockstar/Bethesda/PlayStation 等；这是唯一的通用下载 CDN 直连规则，**必须在各平台代理规则之前** |
+| 补充 | `domain_suffix: steamcontent.com` | 直连 | 上游下载 SRS 漏掉部分 Steam cache10/11/12 节点，用这个后缀通用兜底；必须在 `geosite-steam` 之前 |
+| 1 | `geosite-category-game-platforms-download` | 直连 | 官方游戏下载 CDN 分类，跨 Steam/Epic/EA/Ubisoft/Blizzard/GOG/Xbox/Riot/Rockstar/Bethesda/PlayStation 等；作为通用下载 CDN 直连规则，**必须在各平台代理规则之前** |
 | 2 | `geosite-category-games@cn` | 直连 | 各海外游戏分类中标记为中国大陆直连的商店/品牌站点等条目；放在 Steam 代理规则之前，重叠域名也先直连 |
 | 3 | `geosite-category-games-cn` | 直连 | 国内游戏平台：WeGame、TapTap、4399、哔哩哔哩游戏、米哈游国内站点等；同样先于 Steam/海外平台代理规则 |
 | 4 | `geosite-steam@cn` | 直连 | Steam 专用的国内 CDN、Steam 中国等域名的显式优先规则 |
@@ -201,7 +204,7 @@ sh install.sh update-template
 
 | 平台 | 直连下载 CDN / 关键域 | 实测 |
 |---|---|---|
-| Steam | `steamcontent.com`（含 `cacheN-hkg1/tyo3`）、`steampipe*.akamaized.net`、`steam.{eca,naeu,ru}.qtlglb.com`、`edge.steam-dns.top.comcast.net` | TLS/HTTP 200；活动连接链为 `直连` |
+| Steam | 官方下载分类中的 `steampipe*.akamaized.net`、`steam.{eca,naeu,ru}.qtlglb.com`、`edge.steam-dns.top.comcast.net` 等；所有 `steamcontent.com` 主机由单后缀补充覆盖 | `cache6/7/9-hkg1` 由官方规则直连；上游漏项 `cache10-hkg1/cache11-hkg1/cache12-hkg1` 由 `steamcontent.com` 后缀直连 |
 | Epic | `download.epicgames.com`、`fastly-download.epicgames.com`、`epicgames-download1.akamaized.net`、`egdownload.fastly-edge.com`、`cloudflare.epicgamescdn.com` 及腾讯云 CDN | 可直连；官方分类中旧的 `download2/3/4` 只有失效 CloudFront CNAME、无 A 记录，不会建立连接，无需单独维护例外 |
 | EA / Origin | `origin-a.akamaihd.net`、`prod.cloudflare.cdn.ea.com` | 均可连通（根路径 403/404，CDN 正常响应）；`eaassets-a.akamaihd.net` 不属于官方下载分类，仍随 EA 平台规则走 `游戏平台` |
 | Ubisoft | `ubisoftconnect.cdn.ubi.com`、`uplaypc-s-ubisoft*.cdn.ubi.com`、`ubisoftconnect.eo-edgefunctions7.com` | 可连通；旧 Uplay 主机证书名不匹配但 HTTP/HTTPS 可连，游戏客户端使用其下载协议 |
