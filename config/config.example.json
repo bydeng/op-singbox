@@ -166,10 +166,7 @@
     {
       "tag": "手动选择",
       "providers": [],
-      "type": "selector",
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "type": "selector"
     },
     {
       "tag": "AI",
@@ -400,64 +397,43 @@
       "tag": "日本手动",
       "providers": [],
       "include": "日本|JP|东京|大阪|🇯🇵",
-      "type": "selector",
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "type": "selector"
     },
     {
       "tag": "香港手动",
       "providers": [],
       "include": "香港|HK|🇭🇰",
-      "type": "selector",
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "type": "selector"
     },
     {
       "tag": "台湾手动",
       "providers": [],
       "include": "(?i)台湾|台灣|TW|Taiwan|Taipei|台北|🇹🇼",
-      "type": "selector",
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "type": "selector"
     },
     {
       "tag": "新加坡手动",
       "providers": [],
       "include": "(?i)新加坡|狮城|獅城|SG|Singapore|🇸🇬",
-      "type": "selector",
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "type": "selector"
     },
     {
       "tag": "韩国手动",
       "providers": [],
       "include": "(?i)韩国|韓國|南韩|南韓|KR|Korea|Seoul|首尔|首爾|🇰🇷",
-      "type": "selector",
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "type": "selector"
     },
     {
       "tag": "德国手动",
       "providers": [],
       "include": "德国|DE|法兰克福|🇩🇪",
-      "type": "selector",
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "type": "selector"
     },
     {
       "tag": "美国手动",
       "providers": [],
       "include": "美国|US|洛杉矶|圣何塞|西雅图|🇺🇸",
-      "type": "selector",
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "type": "selector"
     },
     {
       "tag": "日本自动",
@@ -466,10 +442,7 @@
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100,
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "tolerance": 100
     },
     {
       "tag": "香港自动",
@@ -478,10 +451,7 @@
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100,
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "tolerance": 100
     },
     {
       "tag": "台湾自动",
@@ -490,10 +460,7 @@
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100,
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "tolerance": 100
     },
     {
       "tag": "新加坡自动",
@@ -502,10 +469,7 @@
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100,
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "tolerance": 100
     },
     {
       "tag": "韩国自动",
@@ -514,10 +478,7 @@
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100,
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "tolerance": 100
     },
     {
       "tag": "德国自动",
@@ -526,10 +487,7 @@
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100,
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "tolerance": 100
     },
     {
       "tag": "美国自动",
@@ -538,10 +496,7 @@
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100,
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "tolerance": 100
     },
     {
       "tag": "自动选择",
@@ -549,10 +504,7 @@
       "type": "urltest",
       "url": "https://clients1.google.com/generate_204",
       "interval": "30m",
-      "tolerance": 100,
-      "outbounds": [
-        "op-singbox-bootstrap-direct"
-      ]
+      "tolerance": 100
     },
     {
       "tag": "漏网之鱼",
@@ -617,10 +569,6 @@
       "tag": "直连",
       "type": "direct",
       "domain_resolver": "ali"
-    },
-    {
-      "type": "direct",
-      "tag": "op-singbox-bootstrap-direct"
     }
   ],
   "http_clients": [

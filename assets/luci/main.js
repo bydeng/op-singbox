@@ -522,27 +522,10 @@ return view.extend({
 				}
 			});
 			if (input.addGroups && Array.isArray(cfg.outbounds)) {
-				const bootstrapTag = 'op-singbox-bootstrap-direct';
-				let usedBootstrap = false;
 				for (const out of cfg.outbounds) {
-					if (!out) continue;
-					if (out.tag === bootstrapTag) {
-						usedBootstrap = true;
-						continue;
-					}
-					if (Array.isArray(out.providers) && !out.providers.includes(tag))
+					if (out && Array.isArray(out.providers) && !out.providers.includes(tag))
 						out.providers.push(tag);
-					if (Array.isArray(out.outbounds) && out.outbounds.includes(bootstrapTag)) {
-						out.outbounds = out.outbounds.filter(function(t) { return t !== bootstrapTag; });
-						usedBootstrap = true;
-					}
 				}
-				// A fresh starter config uses a temporary direct fallback so
-				// sing-box can run before any subscription exists. Once the
-				// first real provider is added to the groups, remove it so it
-				// cannot win URLTest / auto-selection against real nodes.
-				if (usedBootstrap)
-					cfg.outbounds = cfg.outbounds.filter(function(out) { return !out || out.tag !== bootstrapTag; });
 			}
 			const newText = JSON.stringify(cfg, null, 2) + '\n';
 			await fs.write(CAND, newText, 0o600);

@@ -27,6 +27,9 @@ MODE="${OP_SINGBOX_MODE:-}"
 SINGBOX_VERSION="${SINGBOX_VERSION:-$VERSION_DEFAULT}"
 CONFIG_PACKAGE="${OP_SINGBOX_CONFIG:-}"
 CONFIG_DEPLOYED=0
+WAIT_FOR_SUBSCRIPTION=0
+API_SECRET=""
+MASKED_VALUE=""
 WORK_DIR=""
 BACKUP_DIR=""
 YACD_STAGE=""
@@ -61,8 +64,9 @@ op-singbox - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键安�
   OP_SINGBOX_MODE=full|yacd|yacd-update
                                 适合 wget|sh 管道方式（非交互）
   OP_SINGBOX_CONFIG=<路径>      等同 --config
+  OP_SINGBOX_API_SECRET=<值>    全新配置的 API secret（至少 8 位；也可交互输入）
   OP_SINGBOX_SUBSCRIPTION_URL=<URL>
-                                Debian/Ubuntu 全新安装时非交互导入订阅
+                                Debian/Ubuntu 全新安装必填订阅地址（也可交互输入）
   SINGBOX_VERSION=<版本>        等同 --version
   SINGBOX_SHA256=<sha256>       非默认版本时提供对应 .tar.gz 的 SHA256
   OP_SINGBOX_REPO=<owner/repo>  仓库位置覆盖（默认 bydeng/op-singbox）
@@ -467,34 +471,33 @@ import_config_package() {
 	say "已导入私有配置包：$src"
 }
 
-random_secret() {
-	local value=""
-	value=$(head -c 32 /dev/urandom 2>/dev/null | sha256sum | awk '{print $1}' || true)
-	case "$value" in
-		*[!0-9a-f]*|"") return 1 ;;
-	esac
-	[ "${#value}" = 64 ] || return 1
-	printf '%s\n' "$value"
+read_masked_tty() {
+	# Read one line from /dev/tty without echo. Result is left in MASKED_VALUE.
+	local saved=""
+	MASKED_VALUE=""
+	saved=$(stty -g < /dev/tty 2>/dev/null || true)
+	[ -n "$saved" ] && stty -echo < /dev/tty 2>/dev/null || true
+	IFS= read -r MASKED_VALUE < /dev/tty || MASKED_VALUE=""
+	[ -n "$saved" ] && stty "$saved" < /dev/tty 2>/dev/null || true
+	printf '\n' > /dev/tty
 }
 
 create_starter_config() {
-	# Create a runnable, provider-free config. API secrets are fresh random
-	# values; subscription provider fields are intentionally absent.
-	local dest="$1" dashboard clash tmp="${1}.op-singbox.$$"
-	dashboard=$(random_secret) || die "无法生成 API secret（/dev/urandom、head 或 sha256sum 不可用）"
-	clash=$(random_secret) || die "无法生成 API secret（/dev/urandom、head 或 sha256sum 不可用）"
-	jq --arg dashboard "$dashboard" --arg clash "$clash" '
-		.services = ((.services // []) | map(if .type == "api" then .secret = $dashboard else . end))
-		| .experimental.clash_api.secret = $clash
+	# Create a provider-free starter config using the operator-supplied API
+	# secret (the same value for the management API and Clash/Yacd API).
+	local dest="$1" secret="$2" tmp="${1}.op-singbox.$$"
+	jq --arg secret "$secret" '
+		.services = ((.services // []) | map(if .type == "api" then .secret = $secret else . end))
+		| .experimental.clash_api.secret = $secret
 	' "$SCRIPT_DIR/config/config.example.json" > "$tmp" || { rm -f "$tmp"; die "生成初始 config.json 失败（jq）"; }
 	chmod 0600 "$tmp" || { rm -f "$tmp"; die "设置初始配置权限失败"; }
 	mv -f "$tmp" "$dest" || { rm -f "$tmp"; die "写入初始 config.json 失败"; }
-	say "已生成可运行的初始 config.json（providers 为空，API secret 为随机值）"
+	say "已生成初始 config.json（providers 为空，API secret 已设置为安装时输入值）"
 }
 
 import_subscription_url() {
 	# import_subscription_url <config.json> <subscription-url>
-	# Never echo the URL. Replace the bootstrap fallback with a real provider.
+	# Never echo the URL. Add provider "sub" to every empty providers array.
 	local cfg="$1" url="$2" tmp="${1}.op-singbox-sub.$$"
 	case "$url" in
 		http://*|https://*) ;;
@@ -516,44 +519,65 @@ import_subscription_url() {
 			}
 		}]
 		| .outbounds |= map(if (.providers | type) == "array" then .providers = ["sub"] else . end)
-		| .outbounds |= map(if (.outbounds | type) == "array" then .outbounds = (.outbounds - ["op-singbox-bootstrap-direct"]) else . end)
-		| .outbounds |= map(select(.tag != "op-singbox-bootstrap-direct"))
 	' "$cfg" > "$tmp" || { rm -f "$tmp"; die "写入订阅到 config.json 失败（jq）"; }
 	chmod 0600 "$tmp" || { rm -f "$tmp"; die "设置配置权限失败"; }
 	mv -f "$tmp" "$cfg" || { rm -f "$tmp"; die "替换 config.json 失败"; }
 	say "订阅已写入 provider “sub”；URL 不在终端回显或日志中打印"
 }
 
-prompt_for_subscription() {
-	local cfg="$1" url="" attempts=0 saved=""
-	if [ -n "${OP_SINGBOX_SUBSCRIPTION_URL:-}" ]; then
-		if import_subscription_url "$cfg" "$OP_SINGBOX_SUBSCRIPTION_URL"; then
-			return 0
-		fi
-		warn "OP_SINGBOX_SUBSCRIPTION_URL 格式无效，已跳过"
+prompt_for_api_secret() {
+	API_SECRET="${OP_SINGBOX_API_SECRET:-}"
+	local attempts=0
+	if [ -n "$API_SECRET" ]; then
+		[ "${#API_SECRET}" -ge 8 ] || die "OP_SINGBOX_API_SECRET 至少需要 8 个字符"
 		return 0
 	fi
 	if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
-		warn "非交互环境无法提示订阅导入；已保留无订阅初始配置，稍后可手动添加"
-		return 0
+		die "全新安装需要 API secret：交互运行会提示输入，非交互请设置 OP_SINGBOX_API_SECRET（至少 8 位）"
 	fi
 	while [ "$attempts" -lt 3 ]; do
 		attempts=$((attempts + 1))
-		printf '\n[op-singbox] Debian/Ubuntu 全新安装：请输入 sing-box 订阅 URL（留空跳过，输入不回显）\n' > /dev/tty
+		printf '\n[op-singbox] 全新安装：请设置 API secret（9090/9095 API 共用，至少 8 位，输入不回显）\n' > /dev/tty
+		printf 'API secret: ' > /dev/tty
+		read_masked_tty
+		if [ "${#MASKED_VALUE}" -ge 8 ]; then
+			API_SECRET="$MASKED_VALUE"
+			MASKED_VALUE=""
+			return 0
+		fi
+		MASKED_VALUE=""
+		warn "API secret 至少需要 8 个字符，请重试"
+	done
+	die "未设置有效的 API secret，安装已中止"
+}
+
+prompt_for_subscription() {
+	local cfg="$1" url="" attempts=0
+	url="${OP_SINGBOX_SUBSCRIPTION_URL:-}"
+	if [ -n "$url" ]; then
+		import_subscription_url "$cfg" "$url" || die "OP_SINGBOX_SUBSCRIPTION_URL 格式无效（http/https，且不含空白）"
+		return 0
+	fi
+	if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
+		die "Debian/Ubuntu 全新安装需要订阅地址：交互运行会提示输入，非交互请设置 OP_SINGBOX_SUBSCRIPTION_URL，或改用 --config 导入完整配置"
+	fi
+	while [ "$attempts" -lt 3 ]; do
+		attempts=$((attempts + 1))
+		printf '\n[op-singbox] Debian/Ubuntu 全新安装：请输入 sing-box 订阅 URL（必填，输入不回显）\n' > /dev/tty
 		printf '订阅 URL: ' > /dev/tty
-		saved=$(stty -g < /dev/tty 2>/dev/null || true)
-		[ -n "$saved" ] && stty -echo < /dev/tty 2>/dev/null || true
-		IFS= read -r url < /dev/tty || url=""
-		[ -n "$saved" ] && stty "$saved" < /dev/tty 2>/dev/null || true
-		printf '\n' > /dev/tty
-		[ -n "$url" ] || { say "已跳过订阅导入；初始配置将使用直连回退运行，稍后可手动添加订阅"; return 0; }
+		read_masked_tty
+		url="$MASKED_VALUE"
+		MASKED_VALUE=""
+		if [ -z "$url" ]; then
+			warn "Debian/Ubuntu 全新安装必须输入订阅 URL，请重试"
+			continue
+		fi
 		if import_subscription_url "$cfg" "$url"; then
 			return 0
 		fi
 		warn "订阅 URL 格式无效（需要 http:// 或 https://，且不含空白），请重试"
 	done
-	warn "订阅未导入（输入格式错误），已保留无订阅初始配置"
-	return 0
+	die "未输入有效的订阅 URL，安装已中止"
 }
 
 prepare_singbox_dir() {
@@ -565,13 +589,16 @@ prepare_singbox_dir() {
 		say "检测到现有配置，复用并保留：$SINGBOX_DIR/config.json"
 		CONFIG_DEPLOYED=1
 	else
-		say "未检测到现有 config.json，生成可运行的无订阅初始配置"
-		create_starter_config "$SINGBOX_DIR/config.json"
+		say "未检测到现有 config.json，生成初始配置"
+		prompt_for_api_secret
+		create_starter_config "$SINGBOX_DIR/config.json" "$API_SECRET"
+		API_SECRET=""
 		CONFIG_DEPLOYED=1
 		if [ "$PLATFORM" = "debian" ]; then
 			prompt_for_subscription "$SINGBOX_DIR/config.json"
 		else
-			say "OpenWrt 首次安装：稍后进入 LuCI → 服务 → sing-box → 添加订阅 导入；建议勾选“加入现有 providers 分组”"
+			WAIT_FOR_SUBSCRIPTION=1
+			say "OpenWrt 首次安装：请稍后进入 LuCI → 服务 → sing-box → 添加订阅；添加后手动启动服务"
 		fi
 	fi
 
@@ -844,6 +871,12 @@ do_full() {
 
 	if [ "$CONFIG_DEPLOYED" = 1 ]; then
 		"$SB_BIN" check -c "$SINGBOX_DIR/config.json" > "$WORK_DIR/check.log" 2>&1 || { cat "$WORK_DIR/check.log" >&2; die "sing-box check 失败"; }
+	fi
+	if [ "$WAIT_FOR_SUBSCRIPTION" = 1 ]; then
+		warn "OpenWrt 初始配置已生成，但尚未添加订阅；sing-box 未启用、未启动。"
+		warn "请打开 LuCI → 服务 → sing-box → 添加订阅（勾选加入现有 providers 分组），保存后手动点击启动。"
+		warn "首次启动前不会拉取订阅；服务启动、保存配置和后续热加载由 LuCI 完成。"
+	elif [ "$CONFIG_DEPLOYED" = 1 ]; then
 		if [ "$PLATFORM" = "openwrt" ]; then
 			"$SB_INIT" enable || die "启用 sing-box 开机自启失败"
 			"$SB_INIT" start || die "启动 sing-box 服务失败"

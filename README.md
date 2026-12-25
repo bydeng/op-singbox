@@ -95,7 +95,7 @@ sudo journalctl -u sing-box -f
 
 全新安装时 Yacd 由现有配置的 Clash API 外部界面提供，通常为 `http://<服务器IP>:9095/ui/`（具体端口以私有配置为准）。Yacd 的图标恢复、Yacd 更新模式在 Debian/Ubuntu 上与 OpenWrt 完全相同。随后可使用 `systemctl enable --now sing-box`、`systemctl disable --now sing-box` 管理。
 
-Debian/Ubuntu 全新安装且未给 `--config` 时，脚本会在终端提示输入订阅 URL（不回显、不打印到日志）；直接留空则跳过，稍后可手动编辑配置。非交互安装可通过环境变量 `OP_SINGBOX_SUBSCRIPTION_URL` 提供 URL，或直接用 `--config` 导入完整私有配置包。
+Debian/Ubuntu 全新安装且未给 `--config` 时，脚本会依次在终端提示输入 **API secret**（至少 8 位，两种 API 共用，不回显）和 **订阅 URL**（必填，不回显、不打印到日志）；随后自动写入 provider、校验、启用并启动 sing-box。非交互安装必须设置 `OP_SINGBOX_API_SECRET` 与 `OP_SINGBOX_SUBSCRIPTION_URL`，或直接用 `--config` 导入完整私有配置包。
 
 ## 全量安装时配置怎么处理
 
@@ -122,19 +122,20 @@ tar -czf op-singbox-private.tar.gz -C /etc/singbox .
 
 ### 3. 全新设备，没有私有配置
 
-脚本会从脱敏模板自动生成一个**可运行的初始 `/etc/singbox/config.json`**：
+脚本会从脱敏模板自动生成一个**待导入订阅的初始 `/etc/singbox/config.json`**：
 
 - 保留 29 个策略组、rules、DNS/FakeIP、分流等完整结构
 - 删除真实订阅与 providers 配置：`providers: []`，各组原来的 `providers` 引用保留为空数组，便于 LuCI 继续追加
-- 组内临时加入 `op-singbox-bootstrap-direct` 直连回退，使 sing-box 在还没有订阅节点时也能通过 `check` 并正常启动
-- `services[].secret` 和 `experimental.clash_api.secret` 每次安装都用 `/dev/urandom + SHA256` 生成新的随机值，不使用公开模板里的占位符
+- **不存在直连回退或隐藏 outbound**；没有订阅时配置只是结构完整，不会自动启动
+- 安装时提示输入 API secret（至少 8 位、不回显），同一个值写入 `services[].secret` 和 `experimental.clash_api.secret`
+- 非交互安装可用 `OP_SINGBOX_API_SECRET` 提供；全新安装未提供 secret 时会明确报错，不会使用弱默认值或公开占位符
 - 模板文件仍放在 `/etc/singbox/config.example.json` 供参考，但不会拿占位符当实际 secret
 
 后续导入订阅：
 
-- **OpenWrt**：不提示输入，初始服务以直连回退启动。打开 LuCI → 服务 → sing-box → **添加订阅**，填入 tag（默认 `sub`）和订阅 URL；保持默认勾选“将新订阅加入现有 providers 分组”，点击“添加并应用”。LuCI 会写入 provider、移除 `op-singbox-bootstrap-direct` 回退并热加载。
-- **Debian / Ubuntu**：`full` 在全新安装时会提示输入订阅 URL；输入后自动创建 tag 为 `sub` 的 provider 并移除直连回退。留空则保留无订阅直连配置。
-- 如果不用“添加订阅”按钮而在配置编辑器里手动添加供应商，请同时删除 `op-singbox-bootstrap-direct` 的 outbound，以及各策略组 `outbounds` 中的同名回退引用，否则它可能被自动选择组选中。
+- **OpenWrt**：`full` 安装完成后**不启用、不启动** sing-box。打开 LuCI → 服务 → sing-box → **添加订阅**，填入 tag（默认 `sub`）和订阅 URL；保持默认勾选“将新订阅加入现有 providers 分组”，点击“添加并应用”。保存成功后，手动点击启动（并按需打开“开机自动启动”）。
+- **Debian / Ubuntu**：`full` 在全新安装时提示输入订阅 URL（必填，留空会重试，三次无效则中止并回滚）。输入后自动创建 tag 为 `sub` 的 provider，再执行 `sing-box check`、启用并启动服务。
+- Debian/Ubuntu 非交互安装可用 `OP_SINGBOX_SUBSCRIPTION_URL` 提供 URL；使用 `--config` 完整私有配置包时不再提示订阅和 API secret。
 
 初始配置的 29 组策略、所有地区手动/自动组、功能组、哔哩哔哩分流与 FakeIP、GLOBAL 排序全部保留。真实订阅 URL、token、API secret 永远不会进入公开仓库。
 
@@ -275,7 +276,7 @@ B=/root/op-singbox-backups/<时间戳-PID>
 - 已实际下载 reF1nd `1.14.6-reF1nd` 的 arm64/amd64 release 资产，压缩包 SHA256 与 GitHub digest 一致；arm64 二进制已运行验证，amd64 解压后的 ELF 头为 x86-64
 - 已在 OpenWrt 25.12.2 aarch64 实机验证现有部署的 LuCI、Yacd 图标注入模式及全量脚本幂等安装
 - 已在 OpenWrt 25.12.2 aarch64 实测 `yacd-update`：更新到 `MetaCubeX/Yacd` 上游 gh-pages 最新构建，新版 Tailwind DOM 中 29 个图标全部生效，`metacubexd` 保留，配置哈希与 sing-box PID 不变；连续运行 hash 稳定
-- 已在 OpenWrt aarch64 实机验证初始配置生成函数：随机 64 位 hex API secret、无占位符、无 providers、31 个 outbounds、`sing-box check` 通过；只含 bootstrap 直连回退的配置可保持运行≥4 秒；模拟订阅导入后 provider 为 `sub`、16 个策略组引用正确且回退标签全部清除
+- 已在 OpenWrt aarch64 实机验证初始配置生成函数：安装时输入的 API secret 同时写入两个 API、无占位符、无 providers、30 个 outbounds、`sing-box check` 通过；模拟订阅 URL 导入后 provider 为 `sub`、16 个策略组引用正确且不存在任何 bootstrap 直连回退
 - x86_64 走同一段 POSIX Shell 逻辑，仅 sing-box 资产名/SHA256/架构检测不同；尚未在真实 x86_64 OpenWrt 设备上做整机实装
 - Debian / Ubuntu 分支已加入 systemd 服务、apt 依赖、systemd 路径卸载/回滚逻辑，并通过 POSIX Shell 语法与仓库自检；当前构建环境没有 Debian/Ubuntu 实机或 systemd 虚拟机，**尚未做真机 full 实装验证**
 
@@ -283,7 +284,7 @@ B=/root/op-singbox-backups/<时间戳-PID>
 
 ```text
 install.sh                      安装器入口（通用 POSIX sh）
-config/config.example.json      无订阅可运行初始模板（安装时生成随机 secret）
+config/config.example.json      无订阅初始模板（安装时输入并写入 API secret）
 assets/init/sing-box.init       OpenWrt procd 服务
 assets/systemd/                 Debian/Ubuntu systemd 服务与等待 WAN 辅助脚本
 assets/debian/                  Debian/Ubuntu cron.d 备份任务

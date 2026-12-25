@@ -44,12 +44,13 @@ tailwind_count=$(grep -c '\[class\*="group/card-header"\] > span\[title=' assets
 grep -q 'YACD_URL_ARCHIVE' install.sh || fail "missing Yacd update source"
 grep -q 'yacd-update)' install.sh || fail "missing yacd-update mode"
 
-# Fresh install must produce a runnable provider-free starter config and the
-# LuCI add-subscription flow must know how to remove its bootstrap fallback.
+# Fresh config has empty provider arrays only; it must not contain a hidden
+# direct fallback that could win URLTest after a subscription is imported.
 [ "$(grep -c '"providers": \[\]' config/config.example.json || true)" = 17 ] || fail "starter config must have empty providers on root + 16 provider groups"
-[ "$(grep -o 'op-singbox-bootstrap-direct' config/config.example.json | wc -l | tr -d ' ')" = 17 ] || fail "starter bootstrap fallback refs"
-grep -q 'op-singbox-bootstrap-direct' assets/luci/main.js || fail "LuCI must clean bootstrap fallback when adding subscription"
+if grep -q 'bootstrap-direct' config/config.example.json install.sh assets/luci/main.js; then fail "bootstrap fallback must not be present"; fi
 [ -s config/config.example.json ] || fail "starter config missing"
+grep -q 'OP_SINGBOX_API_SECRET' install.sh || fail "missing install-time API secret input"
+grep -q 'WAIT_FOR_SUBSCRIPTION=1' install.sh || fail "missing manual-start state for fresh OpenWrt"
 
 # A private config or cache must never be present.
 for forbidden in config/config.json config/sub.json config/xbsj.json config/cache.db; do
