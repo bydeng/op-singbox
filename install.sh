@@ -56,16 +56,18 @@ singbox-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键
   sh install.sh full            全量安装/更新（默认版本 1.14.6-reF1nd）
   sh install.sh yacd            仅注入/恢复 Yacd 策略组图标
   sh install.sh yacd-update     更新 Yacd 到上游 gh-pages 最新构建并恢复图标
+  sh install.sh rules           手动下载、校验并更新规则集（不设定时任务）
 
 选项:
-  --mode full|yacd|yacd-update  同一作用（可与 install.sh 后直接跟模式）
+  --mode full|yacd|yacd-update|rules
+                                同一作用（可与 install.sh 后直接跟模式）
   --version <版本>              指定 reF1nd 版本，默认 1.14.6-reF1nd
   --config <目录|tar.gz包>      全量安装时导入私有配置包（含 config.json、
                                 sub.json 等；真实凭据不会进入本项目）
   --help                        显示本帮助
 
 环境变量:
-  SINGBOX_INSTALL_MODE=full|yacd|yacd-update
+  SINGBOX_INSTALL_MODE=full|yacd|yacd-update|rules
                                 适合 wget|sh 管道方式（非交互）
   SINGBOX_INSTALL_CONFIG=<路径>      等同 --config
   SINGBOX_INSTALL_API_SECRET=<值>    全新配置的 API secret（至少 8 位；也可交互输入）
@@ -128,7 +130,7 @@ fetch_with_mirror() {
 parse_args() {
 	while [ $# -gt 0 ]; do
 		case "$1" in
-			full|yacd|yacd-update|update-yacd)
+			full|yacd|yacd-update|update-yacd|rules|update-rules)
 				[ -z "$MODE" ] || die "模式重复指定"
 				MODE="$1"; shift ;;
 			--mode)
@@ -155,9 +157,10 @@ parse_args() {
 		esac
 	done
 	if [ "$MODE" = "update-yacd" ]; then MODE="yacd-update"; fi
+	if [ "$MODE" = "update-rules" ]; then MODE="rules"; fi
 	case "$MODE" in
-		""|full|yacd|yacd-update) ;;
-		*) die "未知模式：$MODE（仅支持 full、yacd 或 yacd-update）" ;;
+		""|full|yacd|yacd-update|rules) ;;
+		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update 或 rules）" ;;
 	esac
 	SINGBOX_VERSION="${SINGBOX_VERSION#v}"
 }
@@ -207,20 +210,22 @@ trap 'exit 129' HUP
 
 choose_mode() {
 	if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
-		die "非交互环境请指定 full、yacd 或 yacd-update，例如：sh install.sh full"
+		die "非交互环境请指定 full、yacd、yacd-update 或 rules，例如：sh install.sh full"
 	fi
 	printf '\n===== singbox-install =====\n'
 	printf '  1) 全量安装 / 更新 sing-box + 配置结构 + LuCI + Yacd 图标\n'
 	printf '  2) 仅注入 / 恢复 Yacd 策略组图标（不动 sing-box 配置和进程）\n'
 	printf '  3) 更新 Yacd 到上游最新构建，并自动恢复策略组图标\n'
+	printf '  4) 手动更新规则集（/tmp 下载校验后替换，不设定时任务）\n'
 	printf '  0) 退出\n'
-	printf '请选择 [0-3]: '
+	printf '请选择 [0-4]: '
 	local choice=""
 	if [ -r /dev/tty ]; then read -r choice < /dev/tty || true; else read -r choice || true; fi
 	case "$choice" in
 		1) MODE=full ;;
 		2) MODE=yacd ;;
 		3) MODE=yacd-update ;;
+		4) MODE=rules ;;
 		0|"") exit 0 ;;
 		*) die "无效选择：$choice" ;;
 	esac
@@ -1024,6 +1029,17 @@ do_yacd_update() {
 	say "请刷新/重新打开 Yacd 页面；旧版缓存顽固时清除该站点 Service Worker 后再刷新。"
 }
 
+do_rules_update() {
+	[ -z "$CONFIG_PACKAGE" ] || die "rules 模式不接受 --config"
+	[ -x "$RULES_UPDATER" ] || die "未找到 $RULES_UPDATER；请先运行 full 安装"
+	say "手动更新规则集：下载到 /tmp → 完整校验 → 原子替换（不创建定时任务）"
+	if "$RULES_UPDATER"; then
+		say "规则集更新完成；sing-box 配置字段、服务手动控制方式均未改变"
+	else
+		die "规则集更新失败；现有配置、规则文件和服务均保持不变"
+	fi
+}
+
 # ---------- entry ----------
 parse_args "$@"
 require_root
@@ -1034,5 +1050,6 @@ case "$MODE" in
 	full) do_full ;;
 	yacd) do_yacd ;;
 	yacd-update) do_yacd_update ;;
+	rules) do_rules_update ;;
 	*) die "无效模式：$MODE" ;;
 esac

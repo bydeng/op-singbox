@@ -52,6 +52,7 @@ sh /tmp/singbox-install.sh
 1. **全量安装 / 更新**：sing-box 二进制、配置结构、依赖、procd/systemd 服务、OpenWrt LuCI（仅 OpenWrt）、Yacd 图标、备份任务、sysctl。
 2. **仅修改 / 恢复 Yacd 图标**：只改 Yacd 静态前端，不动二进制、配置、订阅缓存和运行状态。
 3. **更新 Yacd**：从 `MetaCubeX/Yacd` 上游 `gh-pages` 拉取最新构建，备份并替换前端，自动重新注入策略组图标，不动 sing-box 配置和进程。
+4. **手动更新规则集**：下载到 `/tmp`，完整校验后原子替换本地规则；不创建任何定时任务，不影响订阅/服务设置。
 
 非交互：
 
@@ -59,9 +60,10 @@ sh /tmp/singbox-install.sh
 sh install.sh full
 sh install.sh yacd
 sh install.sh yacd-update
+sh install.sh rules
 ```
 
-`update-yacd` 是 `yacd-update` 的等价别名。
+`update-yacd` 是 `yacd-update` 的等价别名；`update-rules` 是 `rules` 的等价别名。
 
 如果当前环境里脚本旁边没有 `assets/`，会自动从本仓库下载源码 tarball 后继续执行。
 非交互模式可通过环境变量传入（用于 `wget | sh`）：
@@ -291,7 +293,12 @@ sh install.sh yacd
 
 **不创建任何规则定时更新任务**：OpenWrt crontab 不添加 `0 5 * * *`，Debian/Ubuntu 不安装 `/etc/cron.d/singbox-install-rules`。全量安装只安装安全更新器 `/usr/libexec/singbox-install-update-rules`，并在安装流程中尝试准备一次初始本地缓存；以后只在手动执行时更新：
 
+可在交互菜单选择 **4) 手动更新规则集**，或执行：
+
 ```sh
+sh install.sh rules
+# 等价：sh install.sh update-rules
+# 也可以直接调用：
 /usr/libexec/singbox-install-update-rules
 ```
 

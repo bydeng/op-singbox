@@ -73,6 +73,8 @@ grep -q 'cron.d/singbox-install-rules' install.sh || fail "installer must clean 
 grep -q 'WORK="/tmp/singbox-install-rules.\$\$"' assets/rules/singbox-install-update-rules || fail "rule downloads must use /tmp"
 grep -q 'candidate sing-box check failed' assets/rules/singbox-install-update-rules || fail "rule candidate validation missing"
 grep -q 'RULES_UPDATER=' install.sh || fail "rule updater install path missing"
+grep -q '4) 手动更新规则集' install.sh || fail "interactive menu rule-update option missing"
+grep -q 'rules) do_rules_update' install.sh || fail "rules mode dispatch missing"
 
 # A private config or cache must never be present.
 for forbidden in config/config.json config/sub.json config/xbsj.json config/cache.db; do
