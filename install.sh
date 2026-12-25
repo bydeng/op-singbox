@@ -55,7 +55,6 @@ CONFIG_PACKAGE="${SINGBOX_INSTALL_CONFIG:-${OP_SINGBOX_CONFIG:-}}"
 CONFIG_DEPLOYED=0
 WAIT_FOR_SUBSCRIPTION=0
 API_SECRET=""
-MASKED_VALUE=""
 WORK_DIR=""
 BACKUP_DIR=""
 YACD_STAGE=""
@@ -704,17 +703,6 @@ import_config_package() {
 	say "已导入私有配置包：$src"
 }
 
-read_masked_tty() {
-	# Read one line from /dev/tty without echo. Result is left in MASKED_VALUE.
-	local saved=""
-	MASKED_VALUE=""
-	saved=$(stty -g < /dev/tty 2>/dev/null || true)
-	[ -n "$saved" ] && stty -echo < /dev/tty 2>/dev/null || true
-	IFS= read -r MASKED_VALUE < /dev/tty || MASKED_VALUE=""
-	[ -n "$saved" ] && stty "$saved" < /dev/tty 2>/dev/null || true
-	printf '\n' > /dev/tty
-}
-
 create_starter_config() {
 	# Create a provider-free starter config using the operator-supplied API
 	# secret (the same value for the management API and Clash/Yacd API).
@@ -769,15 +757,14 @@ prompt_for_api_secret() {
 	fi
 	while [ "$attempts" -lt 3 ]; do
 		attempts=$((attempts + 1))
-		printf '\n[singbox-install] 全新安装：请设置 API secret（9090/9095 API 共用，任意非空字符，输入不回显）\n' > /dev/tty
+		printf '\n[singbox-install] 全新安装：请设置 API secret（9090/9095 API 共用，任意非空字符，输入会显示以便核对）\n' > /dev/tty
 		printf 'API secret: ' > /dev/tty
-		read_masked_tty
-		if [ -n "$MASKED_VALUE" ]; then
-			API_SECRET="$MASKED_VALUE"
-			MASKED_VALUE=""
+		API_SECRET=""
+		IFS= read -r API_SECRET < /dev/tty || API_SECRET=""
+		if [ -n "$API_SECRET" ]; then
 			return 0
 		fi
-		MASKED_VALUE=""
+		API_SECRET=""
 		warn "API secret 不能为空，请重试"
 	done
 	die "未设置非空 API secret，安装已中止"
@@ -797,11 +784,10 @@ prompt_for_subscription() {
 	fi
 	while [ "$attempts" -lt 3 ]; do
 		attempts=$((attempts + 1))
-		printf '\n[singbox-install] Debian/Ubuntu 全新安装：请输入 sing-box 订阅 URL（必填，输入不回显）\n' > /dev/tty
+		printf '\n[singbox-install] Debian/Ubuntu 全新安装：请输入 sing-box 订阅 URL（必填，输入会显示以便核对）\n' > /dev/tty
 		printf '订阅 URL: ' > /dev/tty
-		read_masked_tty
-		url="$MASKED_VALUE"
-		MASKED_VALUE=""
+		url=""
+		IFS= read -r url < /dev/tty || url=""
 		if [ -z "$url" ]; then
 			warn "Debian/Ubuntu 全新安装必须输入订阅 URL，请重试"
 			continue
@@ -1005,17 +991,17 @@ do_sub_add() {
 		attempts=0
 		while [ "$attempts" -lt 3 ]; do
 			attempts=$((attempts + 1))
-			printf '\n[singbox-install] 请输入订阅 “%s” 的 URL（输入不回显）\n' "$tag" > /dev/tty
+			printf '\n[singbox-install] 请输入订阅 “%s” 的 URL（输入会显示以便核对）\n' "$tag" > /dev/tty
 			printf '订阅 URL: ' > /dev/tty
-			read_masked_tty
-			url="$MASKED_VALUE"; MASKED_VALUE=""
+			url=""
+			IFS= read -r url < /dev/tty || url=""
 			if valid_subscription_url "$url"; then break; fi
 			url=""
 			warn "订阅 URL 格式无效（需要 http:// 或 https://，且不含空白），请重试"
 		done
 		[ -n "$url" ] || die "未输入有效的订阅 URL，操作已取消"
 	fi
-	say "预检订阅地址：下载节点列表到 /tmp 并验证（URL 不回显）"
+	say "预检订阅地址：下载节点列表到 /tmp 并验证（终端输入会显示，脚本日志不记录 URL）"
 	if ! probe_subscription_url "$url"; then
 		rm -f "$WORK_DIR/subscription-probe.json"
 		die "订阅预检失败：地址超时、返回 HTTP 错误或没有有效节点列表；未修改配置"
@@ -1045,7 +1031,7 @@ do_sub_add() {
 			say "sing-box 当前未运行，配置已保存；请手动执行：$SB_INIT start"
 		fi
 	fi
-	say "订阅已添加：$tag（URL 不回显、不写入日志）；已加入现有策略组的 providers 列表"
+	say "订阅已添加：$tag（URL 输入时显示，不写入脚本日志）；已加入现有策略组的 providers 列表"
 }
 
 do_sub_del() {

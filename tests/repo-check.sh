@@ -55,7 +55,8 @@ head -n 5 config/config.example.json | grep -q '"providers": \[\]' || fail "prov
 if grep -q 'bootstrap-direct' config/config.example.json install.sh assets/luci/main.js; then fail "bootstrap fallback must not be present"; fi
 [ -s config/config.example.json ] || fail "starter config missing"
 grep -q 'SINGBOX_INSTALL_API_SECRET' install.sh || fail "missing install-time API secret input"
-if grep -q 'API_SECRET.*-ge 8\|MASKED_VALUE.*-ge 8' install.sh; then fail "API secret length restriction must not be enforced"; fi
+if grep -q 'API_SECRET.*-ge 8' install.sh; then fail "API secret length restriction must not be enforced"; fi
+if grep -q 'read_masked_tty\|stty -echo' install.sh; then fail "API secret and subscription input should remain visible"; fi
 grep -q 'WAIT_FOR_SUBSCRIPTION=1' install.sh || fail "missing manual-start state for fresh OpenWrt"
 grep -q 'ensure_providers_first' install.sh || fail "providers-first migration missing"
 
