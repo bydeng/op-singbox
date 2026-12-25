@@ -1,0 +1,211 @@
+#!/bin/sh
+# op-singbox: download and atomically replace local rule-set caches.
+# Scheduled at 05:00 by OpenWrt crontab / Debian cron.d.
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+SB=/usr/local/bin/sing-box
+CONFIG=/etc/singbox/config.json
+RULES_DIR=/etc/singbox/rules
+MANIFEST=/etc/singbox/rules.sources.json
+LOCK_DIR=/tmp/op-singbox-rules.lock
+WORK=""
+STAGE=""
+LOCK_HELD=0
+
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
+die() { log "ERROR: $*"; exit 1; }
+cleanup() {
+	local rc=$?
+	trap - EXIT INT TERM HUP
+	[ -n "$STAGE" ] && rm -rf "$STAGE"
+	[ -n "$WORK" ] && rm -rf "$WORK"
+	if [ "$LOCK_HELD" = 1 ]; then rm -rf "$LOCK_DIR"; fi
+	exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+fetch_url() {
+	# fetch_url <url> <destination>; never echo the URL.
+	local url="$1" dest="$2"
+	rm -f "$dest"
+	if command -v uclient-fetch >/dev/null 2>&1; then
+		uclient-fetch -q -T 60 -O "$dest" "$url"
+	elif command -v curl >/dev/null 2>&1; then
+		curl -fsSL --connect-timeout 30 --max-time 300 -o "$dest" "$url"
+	elif command -v wget >/dev/null 2>&1; then
+		wget -q -T 60 -O "$dest" "$url"
+	else
+		return 1
+	fi
+	[ -s "$dest" ]
+}
+
+reload_singbox() {
+	# No-op when the service is stopped (for example a fresh OpenWrt install
+	# waiting for LuCI subscription import).
+	command -v pidof >/dev/null 2>&1 || return 0
+	pidof sing-box >/dev/null 2>&1 || return 0
+	if [ -x /etc/init.d/sing-box ]; then
+		/etc/init.d/sing-box reload >/dev/null 2>&1 && return 0
+	elif command -v systemctl >/dev/null 2>&1; then
+		systemctl reload sing-box.service >/dev/null 2>&1 && return 0
+	fi
+	local pids
+	pids=$(pidof sing-box 2>/dev/null || true)
+	[ -n "$pids" ] && kill -HUP $pids >/dev/null 2>&1 || return 1
+}
+
+# Single-run lock; recover a stale lock without touching live config/files.
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+	oldpid=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
+	if [ -n "$oldpid" ] && kill -0 "$oldpid" 2>/dev/null; then
+		log "another update is already running (pid=$oldpid), skipping"
+		exit 0
+	fi
+	rm -rf "$LOCK_DIR"
+	mkdir "$LOCK_DIR" 2>/dev/null || die "cannot create lock directory"
+fi
+LOCK_HELD=1
+echo "$$" > "$LOCK_DIR/pid"
+
+command -v jq >/dev/null 2>&1 || die "jq not found"
+command -v awk >/dev/null 2>&1 || die "awk not found"
+[ -x "$SB" ] || die "sing-box binary not found"
+[ -f "$CONFIG" ] || die "config.json not found"
+WORK="/tmp/op-singbox-rules.$$"
+rm -rf "$WORK"
+mkdir -p "$WORK/downloads" || die "cannot create /tmp work directory"
+
+# If the live config still has remote rule_sets, build a new source manifest
+# from it. After the first successful run the live config uses local rule_sets
+# and this manifest remains the authoritative URL list.
+remote_count=$(jq -r '[.route.rule_set[]? | select(.type == "remote")] | length' "$CONFIG" 2>/dev/null || echo x)
+case "$remote_count" in ''|*[!0-9]*) die "cannot parse config.json with jq" ;; esac
+if [ "$remote_count" -gt 0 ]; then
+	MIGRATING=1
+	RUN_MANIFEST="$WORK/manifest.new.json"
+	jq '
+		{
+			version: 1,
+			rules: [
+				.route.rule_set[]? | select(.type == "remote") | . as $r
+				| ($r.tag | if type == "array" then .[] else . end) as $t
+				| ($r.format // (if ($r.url | endswith(".srs")) then "binary" else "source" end)) as $f
+				| {tag: $t, format: $f, url: $r.url, file: ($t + (if $f == "binary" then ".srs" else ".json" end))}
+			]
+		}' "$CONFIG" > "$RUN_MANIFEST" || die "cannot build rule source manifest"
+elif [ -s "$MANIFEST" ]; then
+	MIGRATING=0
+	RUN_MANIFEST="$MANIFEST"
+else
+	log "no managed remote rule sets; nothing to update"
+	exit 0
+fi
+
+count=$(jq -r '.rules | length' "$RUN_MANIFEST" 2>/dev/null || echo x)
+case "$count" in ''|*[!0-9]*) die "cannot read rule source manifest" ;; esac
+[ "$count" -gt 0 ] || die "rule source manifest is empty"
+jq -r '.rules[] | [.tag, .format, .url, .file] | @tsv' "$RUN_MANIFEST" > "$WORK/rules.tsv" || die "cannot enumerate rule sources"
+
+TAB=$(printf '\t')
+downloaded=0
+while IFS="$TAB" read -r tag fmt url file; do
+	[ -n "$tag" ] || continue
+	case "$tag" in */*|*..*) die "unsafe rule tag" ;; esac
+	case "$file" in ''|*/*|*..*|.*) die "unsafe rule cache filename" ;; esac
+	case "$fmt" in binary|source) ;; *) die "unsupported rule format for $tag" ;; esac
+	expanded=$(awk -v tag="$tag" -v url="$url" 'BEGIN {
+		placeholder = "{tag}"
+		while ((p = index(url, placeholder)) > 0)
+			url = substr(url, 1, p - 1) tag substr(url, p + length(placeholder))
+		printf "%s", url
+	}') || die "cannot expand URL for $tag"
+	case "$expanded" in
+		http://*|https://*) ;;
+		*) die "invalid rule URL for $tag" ;;
+	esac
+	log "downloading rule set: $tag"
+	fetch_url "$expanded" "$WORK/downloads/$file" || die "download failed for $tag; live rules unchanged"
+	[ -s "$WORK/downloads/$file" ] || die "empty download for $tag; live rules unchanged"
+	downloaded=$((downloaded + 1))
+done < "$WORK/rules.tsv"
+[ "$downloaded" = "$count" ] || die "rule count mismatch; live rules unchanged"
+log "downloaded $downloaded rule sets to /tmp; validating candidate config"
+
+# Validate the whole config with local paths in /tmp before touching live cache
+# or config. Remote entries become local; already-local managed entries point
+# at the freshly downloaded temporary copies for this check.
+jq --arg dir "$WORK/downloads" '
+	.route.rule_set |= map(
+		if .type == "remote" then
+			.type = "local"
+			| .path = ($dir + "/" + (if (.tag | type) == "array" then "{tag}" else .tag end)
+				+ (if .format == "binary" then ".srs" else ".json" end))
+			| del(.url, .initial_path, .http_client, .update_interval, .download_detour)
+		elif .type == "local" and (.path | startswith("/etc/singbox/rules/")) then
+			.path = ($dir + "/" + (.path | split("/") | last))
+		else . end
+	)
+' "$CONFIG" > "$WORK/config.check.json" || die "cannot create candidate config"
+"$SB" check -c "$WORK/config.check.json" > "$WORK/check.log" 2>&1 || die "candidate sing-box check failed; live rules unchanged"
+log "candidate config validated"
+
+# Stage on the same filesystem, then atomically rename each validated file over
+# the live cache. A failure before this point leaves all live files untouched.
+STAGE="/etc/singbox/.rules-stage.$$"
+rm -rf "$STAGE"
+mkdir -p "$STAGE" || die "cannot create rules staging directory"
+while IFS="$TAB" read -r tag fmt url file; do
+	[ -n "$tag" ] || continue
+	cp "$WORK/downloads/$file" "$STAGE/$file" || die "cannot stage $tag"
+	chmod 0644 "$STAGE/$file" || die "cannot chmod staged $tag"
+done < "$WORK/rules.tsv"
+
+mkdir -p "$RULES_DIR" || die "cannot create $RULES_DIR"
+sync
+installed=0
+while IFS="$TAB" read -r tag fmt url file; do
+	[ -n "$tag" ] || continue
+	mv -f "$STAGE/$file" "$RULES_DIR/$file" || die "cannot install $tag"
+	installed=$((installed + 1))
+done < "$WORK/rules.tsv"
+sync
+[ "$installed" = "$count" ] || die "installed rule count mismatch"
+log "installed $installed validated rule sets atomically"
+
+if [ "$MIGRATING" = 1 ]; then
+	# Prepare final config pointing at the live cache, validate it, then replace
+	# config.json by rename. Keep the source manifest for future 05:00 runs.
+	jq --arg dir "$RULES_DIR" '
+		.route.rule_set |= map(
+			if .type == "remote" then
+				.type = "local"
+				| .path = ($dir + "/" + (if (.tag | type) == "array" then "{tag}" else .tag end)
+					+ (if .format == "binary" then ".srs" else ".json" end))
+				| del(.url, .initial_path, .http_client, .update_interval, .download_detour)
+			else . end
+		)
+	' "$CONFIG" > "$WORK/config.migrated.json" || die "cannot prepare migrated config"
+	MF_TMP="${MANIFEST}.new.$$"
+	cp "$RUN_MANIFEST" "$MF_TMP" || die "cannot stage rule source manifest"
+	chmod 0600 "$MF_TMP" || die "cannot chmod rule source manifest"
+	mv -f "$MF_TMP" "$MANIFEST" || die "cannot write rule source manifest"
+	CFG_TMP="/etc/singbox/config.json.rules-new.$$"
+	cp "$WORK/config.migrated.json" "$CFG_TMP" || die "cannot stage migrated config"
+	chmod 0600 "$CFG_TMP" || die "cannot chmod migrated config"
+	"$SB" check -c "$CFG_TMP" > "$WORK/check-final.log" 2>&1 || { rm -f "$CFG_TMP"; die "migrated config check failed"; }
+	mv -f "$CFG_TMP" "$CONFIG" || { rm -f "$CFG_TMP"; die "cannot replace config.json"; }
+	log "migrated remote rule_sets to local cache in $RULES_DIR"
+fi
+
+if reload_singbox; then
+	log "sing-box reload requested"
+else
+	log "sing-box is not running; new rules will load on next start"
+fi
+log "rule update complete: $installed rule sets"

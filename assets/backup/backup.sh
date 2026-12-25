@@ -11,13 +11,18 @@ OUT="$DAILY/singbox-$STAMP.tar.gz"
 umask 077
 mkdir -p "$DAILY"
 
-# 要备份的文件（存在才打包）
-FILES="etc/singbox/config.json etc/singbox/sub.json"
-if [ -f /etc/systemd/system/sing-box.service ]; then
-  FILES="$FILES etc/systemd/system/sing-box.service"
-elif [ -f /etc/init.d/sing-box ]; then
-  FILES="$FILES etc/init.d/sing-box"
-fi
+# 要备份的文件（存在才打包）。规则缓存与来源清单一并保存，避免恢复
+# config.json 后引用的 local rule_set 文件缺失。
+FILES="etc/singbox/config.json"
+for path in \
+  etc/singbox/sub.json \
+  etc/singbox/xbsj.json \
+  etc/singbox/rules.sources.json \
+  etc/singbox/rules \
+  etc/systemd/system/sing-box.service \
+  etc/init.d/sing-box; do
+  if [ -e "/$path" ]; then FILES="$FILES $path"; fi
+done
 
 tar -czf "$OUT" -C / $FILES
 

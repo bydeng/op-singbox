@@ -19,6 +19,7 @@ SB_BIN="/usr/local/bin/sing-box"
 SB_INIT="/etc/init.d/sing-box"
 LUCI_BASE="/www/luci-static/resources/view/singbox"
 LUCI_CTL="/usr/libexec/singbox-ctl"
+RULES_UPDATER="/usr/libexec/op-singbox-update-rules"
 LUCI_MENU="/usr/share/luci/menu.d/luci-app-singbox.json"
 LUCI_ACL="/usr/share/rpcd/acl.d/luci-app-singbox.json"
 BACKUP_ROOT="/root/op-singbox-backups"
@@ -774,6 +775,7 @@ install_full_files() {
 	fi
 	install_file "$ASSET_DIR/sysctl/99-singbox.conf" "/etc/sysctl.d/99-singbox.conf" 0644
 	install_file "$ASSET_DIR/backup/backup.sh" "/root/singbox_backup/backup.sh" 0755
+	install_file "$ASSET_DIR/rules/op-singbox-update-rules" "$RULES_UPDATER" 0755
 	mkdir -p /root/singbox_backup/daily || die "无法创建备份目录"
 	chmod 0700 /root/singbox_backup /root/singbox_backup/daily
 
@@ -793,10 +795,15 @@ install_full_files() {
 				printf '30 3 * * * /root/singbox_backup/backup.sh >> /root/singbox_backup/backup.log 2>&1\n'
 			} >> /etc/crontabs/root || die "写入 crontab 失败"
 		fi
+		if ! grep -Fq '/usr/libexec/op-singbox-update-rules' /etc/crontabs/root; then
+			printf '\n# op-singbox: daily rule-set update at 05:00\n' >> /etc/crontabs/root || die "写入规则更新 crontab 失败"
+			printf '0 5 * * * %s >> /var/log/op-singbox-rules-update.log 2>&1\n' "$RULES_UPDATER" >> /etc/crontabs/root || die "写入规则更新 crontab 失败"
+		fi
 		chmod 0600 /etc/crontabs/root
 	else
 		# Debian/Ubuntu: a dedicated cron.d file; no OpenWrt LuCI/rpcd files.
 		install_file "$ASSET_DIR/debian/op-singbox-backup.cron" "/etc/cron.d/op-singbox-backup" 0644
+		install_file "$ASSET_DIR/debian/op-singbox-rules.cron" "/etc/cron.d/op-singbox-rules" 0644
 		systemctl daemon-reload || die "systemctl daemon-reload 失败"
 		systemctl enable --now cron.service >/dev/null 2>&1 || warn "cron.service 启用/启动失败，请检查系统 cron"
 	fi
@@ -853,6 +860,7 @@ do_full() {
 	snapshot_path "$SB_BIN" "sing-box.bin"
 	snapshot_path "/etc/sysctl.d/99-singbox.conf" "99-singbox.conf"
 	snapshot_path "/root/singbox_backup/backup.sh" "backup.sh"
+	snapshot_path "$RULES_UPDATER" "op-singbox-update-rules"
 	if [ "$PLATFORM" = "openwrt" ]; then
 		snapshot_path "$SB_INIT" "sing-box.init"
 		snapshot_path "/etc/crontabs/root" "crontab-root"
@@ -866,6 +874,7 @@ do_full() {
 		snapshot_path "/etc/systemd/system/multi-user.target.wants/sing-box.service" "sing-box-wants.service"
 		snapshot_path "/usr/local/libexec/singbox-wait-wan" "singbox-wait-wan"
 		snapshot_path "/etc/cron.d/op-singbox-backup" "op-singbox-backup.cron"
+		snapshot_path "/etc/cron.d/op-singbox-rules" "op-singbox-rules.cron"
 		if systemctl is-enabled --quiet sing-box.service >/dev/null 2>&1; then WAS_ENABLED=1; else WAS_ENABLED=0; fi
 	fi
 	if pidof sing-box >/dev/null 2>&1; then WAS_RUNNING=1; else WAS_RUNNING=0; fi
@@ -888,6 +897,12 @@ do_full() {
 		inject_yacd
 	fi
 	report_multilan_coverage "$SINGBOX_DIR/config.json"
+	if [ -x "$RULES_UPDATER" ]; then
+		say "准备规则集缓存：下载到 /tmp → 完整验证 → 原子替换（失败不会影响当前配置/服务）"
+		if ! "$RULES_UPDATER"; then
+			warn "首次规则缓存更新失败；保留当前 remote/local 规则配置，安装继续，05:00 cron 将重试"
+		fi
+	fi
 
 	if [ "$CONFIG_DEPLOYED" = 1 ]; then
 		"$SB_BIN" check -c "$SINGBOX_DIR/config.json" > "$WORK_DIR/check.log" 2>&1 || { cat "$WORK_DIR/check.log" >&2; die "sing-box check 失败"; }

@@ -11,10 +11,14 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 [ -f assets/systemd/sing-box.service ] || fail "systemd unit missing"
 [ -f assets/systemd/singbox-wait-wan ] || fail "systemd WAN wait helper missing"
 [ -f assets/debian/op-singbox-backup.cron ] || fail "Debian cron file missing"
+[ -f assets/rules/op-singbox-update-rules ] || fail "rule updater missing"
+[ -f assets/debian/op-singbox-rules.cron ] || fail "Debian rule-update cron missing"
 
 # Syntax checks (ash is enough for install.sh).
 sh -n install.sh || fail "install.sh syntax"
 sh -n assets/systemd/singbox-wait-wan || fail "WAN wait helper syntax"
+sh -n assets/rules/op-singbox-update-rules || fail "rule updater syntax"
+bash -n assets/backup/backup.sh || fail "backup script syntax"
 grep -q '^ExecStart=/usr/local/bin/sing-box run -c /etc/singbox/config.json$' assets/systemd/sing-box.service || fail "systemd ExecStart"
 grep -q 'PLATFORM="debian"' install.sh || fail "Debian platform detection"
 grep -q 'ensure_dependencies_debian' install.sh || fail "Debian dependency helper"
@@ -59,6 +63,14 @@ if grep -q -E '"include_interface"|"exclude_interface"' config/config.example.js
 grep -q 'report_multilan_coverage' install.sh || fail "multi-LAN coverage report missing"
 grep -q '^net.ipv4.conf.default.forwarding = 1$' assets/sysctl/99-singbox.conf || fail "IPv4 default forwarding missing"
 grep -q '^net.ipv6.conf.default.forwarding = 1$' assets/sysctl/99-singbox.conf || fail "IPv6 default forwarding missing"
+
+# Rule-set maintenance: daily at 05:00, download to /tmp and stage before the
+# live files are replaced only after candidate validation.
+grep -q '^0 5 \* \* \* ' assets/debian/op-singbox-rules.cron || fail "Debian rule cron is not at 05:00"
+grep -q 'printf '\''0 5 \* \* \* ' install.sh || fail "OpenWrt rule cron is not at 05:00"
+grep -q 'WORK="/tmp/op-singbox-rules.\$\$"' assets/rules/op-singbox-update-rules || fail "rule downloads must use /tmp"
+grep -q 'candidate sing-box check failed' assets/rules/op-singbox-update-rules || fail "rule candidate validation missing"
+grep -q 'RULES_UPDATER=' install.sh || fail "rule updater install path missing"
 
 # A private config or cache must never be present.
 for forbidden in config/config.json config/sub.json config/xbsj.json config/cache.db; do

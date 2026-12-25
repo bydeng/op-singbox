@@ -81,6 +81,7 @@ Debian、Ubuntu 的 `full` 模式使用同一套 sing-box reF1nd 二进制、相
 | 重载 | `systemctl reload sing-box` → HUP 主进程 |
 | 开机自启 | `systemctl enable sing-box` |
 | 配置备份 | `/etc/cron.d/op-singbox-backup`（每天 03:30，root） |
+| 规则更新 | `/etc/cron.d/op-singbox-rules`（每天 05:00，root） |
 | 依赖 | 用 `apt-get` 自动补装缺少的 `ca-certificates`、`curl`、`jq`、`iproute2`、`nftables`、`kmod`、`procps`、`cron` 等 |
 | 管理界面 | 不安装 LuCI（LuCI/rpcd 为 OpenWrt 专用）；使用 sing-box 内置 API 提供的 Yacd |
 
@@ -152,7 +153,11 @@ tar -czf op-singbox-private.tar.gz -C /etc/singbox .
 | `/etc/sysctl.d/99-singbox.conf` | IPv4/IPv6 forwarding |
 | `/etc/crontabs/root` | **OpenWrt** 每天 03:30 的配置备份任务 |
 | `/etc/cron.d/op-singbox-backup` | **Debian/Ubuntu** 每天 03:30 的配置备份任务（带 root 用户列） |
-| `/root/singbox_backup/backup.sh` | 备份 config、provider 缓存、init 脚本，保留 30 天 |
+| `/etc/cron.d/op-singbox-rules` | **Debian/Ubuntu** 每天 05:00 的规则集更新任务 |
+| `/root/singbox_backup/backup.sh` | 备份 config、provider 缓存、规则缓存/来源清单、服务脚本，保留 30 天 |
+| `/usr/libexec/op-singbox-update-rules` | 规则集安全更新器（跨平台 POSIX sh，cron 调用） |
+| `/etc/singbox/rules/` | 验证并原子替换后的本地规则缓存 |
+| `/etc/singbox/rules.sources.json` | 规则来源清单（URL、tag、格式），供每日更新使用 |
 | `/www/luci-static/resources/view/singbox/main.js` | **OpenWrt** LuCI 管理页 |
 | `/usr/libexec/singbox-ctl` | **OpenWrt** LuCI 的受限后端 helper |
 | `/usr/share/luci/menu.d/luci-app-singbox.json` | **OpenWrt** LuCI 菜单“服务 → sing-box” |
@@ -269,6 +274,38 @@ sh install.sh yacd
 
 图标来自 [Qure Color（Koolson/Qure）](https://github.com/Koolson/Qure)，来源索引页为 <https://clashios.app/blog/icon-set>。Qure 的归属与非商业声明见 [`assets/yacd/QURE_README.md`](assets/yacd/QURE_README.md)。本仓库只引用/打包这些图标用于自托管面板，不主张图标版权。
 
+## 每日 05:00 更新规则集
+
+全量安装会安装 `/usr/libexec/op-singbox-update-rules`，并设置每天 **05:00** 执行：
+
+- OpenWrt：`/etc/crontabs/root` 中 `0 5 * * *`
+- Debian / Ubuntu：`/etc/cron.d/op-singbox-rules`
+- 日志：`/var/log/op-singbox-rules-update.log`
+
+更新流程：
+
+1. 第一次运行时，从 `/etc/singbox/config.json` 的 `route.rule_set` 读取所有 `type: remote` 规则，包括 tag 数组和 `{tag}` URL 模板
+2. 下载全部规则到全新的 `/tmp/op-singbox-rules.<pid>/downloads/`，不写现有规则文件
+3. 用 `/tmp` 中的新规则生成临时配置，执行完整 `sing-box check`；任何下载/格式/校验失败都会退出并保留原配置、原规则和运行状态
+4. 全部通过后，才复制到同文件系统的暂存目录，再对每个规则文件做原子 `mv` 替换
+5. 首次成功后把 `route.rule_set` 从 remote 迁移为 local，路径为 `/etc/singbox/rules/{tag}.srs` 或 `.json`，来源 URL 保存到 `/etc/singbox/rules.sources.json`
+6. 之后每天用来源清单下载、验证并原子替换本地规则文件；若 sing-box 正在运行，发送 HUP reload
+
+设计上：
+
+- **不会边下载边覆盖**；下载到 `/tmp` 并通过全量校验之前，live 规则文件保持不变
+- 全部文件验证通过后才逐个同文件系统原子替换，旧文件始终是完整可用的版本
+- 不打印规则 URL；只输出正在处理的规则 tag 与结果
+- 首次缓存准备失败不会导致安装失败：保留原来的 remote 配置，cron 次日 05:00 重试
+- 安装后也可以手动执行：
+
+```sh
+/usr/libexec/op-singbox-update-rules
+tail -n 30 /var/log/op-singbox-rules-update.log
+```
+
+每日配置备份同时包含 `config.json`、`rules/` 缓存与 `rules.sources.json`。
+
 ## 备份、回滚与失败处理
 
 每次安装（全量、仅 Yacd 图标或 Yacd 更新）都会在 `/root/op-singbox-backups/` 创建带时间戳目录（权限 0700），其中 `manifest` 记录原始目标是否存在及备份文件名。
@@ -297,8 +334,8 @@ B=/root/op-singbox-backups/<时间戳-PID>
 
 如需彻底清理且无需回退：
 
-- **OpenWrt**：停止并禁用 `/etc/init.d/sing-box`，删除 `/etc/singbox`、procd 脚本、二进制、LuCI 四个文件、备份脚本与 crontab 对应行、sysctl 文件；重启 rpcd/cron。
-- **Debian/Ubuntu**：`systemctl disable --now sing-box`，删除 `/etc/singbox`、`/etc/systemd/system/sing-box.service`、`/etc/systemd/system/multi-user.target.wants/sing-box.service`、`/usr/local/libexec/singbox-wait-wan`、二进制、`/etc/cron.d/op-singbox-backup`、备份脚本、sysctl 文件，然后执行 `systemctl daemon-reload`。没有安装 LuCI/rpcd 文件。
+- **OpenWrt**：停止并禁用 `/etc/init.d/sing-box`，删除 `/etc/singbox`、procd 脚本、二进制、LuCI 四个文件、`/usr/libexec/op-singbox-update-rules`、备份脚本与 crontab 对应行、sysctl 文件；重启 rpcd/cron。
+- **Debian/Ubuntu**：`systemctl disable --now sing-box`，删除 `/etc/singbox`、`/etc/systemd/system/sing-box.service`、`/etc/systemd/system/multi-user.target.wants/sing-box.service`、`/usr/local/libexec/singbox-wait-wan`、`/usr/libexec/op-singbox-update-rules`、二进制、`/etc/cron.d/op-singbox-backup`、`/etc/cron.d/op-singbox-rules`、备份脚本、sysctl 文件，然后执行 `systemctl daemon-reload`。没有安装 LuCI/rpcd 文件。
 
 删除真实配置前请确认你有私有备份。
 
@@ -316,6 +353,7 @@ B=/root/op-singbox-backups/<时间戳-PID>
 - 已在 OpenWrt 25.12.2 aarch64 实测 `yacd-update`：更新到 `MetaCubeX/Yacd` 上游 gh-pages 最新构建，新版 Tailwind DOM 中 29 个图标全部生效，`metacubexd` 保留，配置哈希与 sing-box PID 不变；连续运行 hash 稳定
 - 已在 OpenWrt aarch64 实机验证初始配置生成函数：安装时输入的 API secret 同时写入两个 API、无占位符、无 providers、30 个 outbounds、`sing-box check` 通过；模拟订阅 URL 导入后 provider 为 `sub`、16 个策略组引用正确且不存在任何 bootstrap 直连回退
 - 已在 OpenWrt aarch64 实机临时增加第二个 LAN 地址 `192.168.253.1/24` 并重启 sing-box：`inet4_local_address_set` 自动同时包含原 LAN、WAN 和第二个网段，入口链没有 `iifname "br-lan"` 单接口限制；删除地址并重启后第二网段自动从集合移除，配置哈希始终不变
+- 已在 OpenWrt aarch64 实机验证规则更新器：20 个 remote 规则下载到 `/tmp` 后整体验证通过并迁移为 local；第二次运行继续原子更新且配置哈希/PID 不变；人为让一个下载失败时 live 规则哈希、配置和 PID 全部不变
 - x86_64 走同一段 POSIX Shell 逻辑，仅 sing-box 资产名/SHA256/架构检测不同；尚未在真实 x86_64 OpenWrt 设备上做整机实装
 - Debian / Ubuntu 分支已加入 systemd 服务、apt 依赖、systemd 路径卸载/回滚逻辑，并通过 POSIX Shell 语法与仓库自检；当前构建环境没有 Debian/Ubuntu 实机或 systemd 虚拟机，**尚未做真机 full 实装验证**
 
@@ -326,7 +364,8 @@ install.sh                      安装器入口（通用 POSIX sh）
 config/config.example.json      无订阅初始模板（安装时输入并写入 API secret）
 assets/init/sing-box.init       OpenWrt procd 服务
 assets/systemd/                 Debian/Ubuntu systemd 服务与等待 WAN 辅助脚本
-assets/debian/                  Debian/Ubuntu cron.d 备份任务
+assets/debian/                  Debian/Ubuntu cron.d 备份与规则更新任务
+assets/rules/op-singbox-update-rules  每日 05:00 规则更新的跨平台脚本
 assets/luci/                    LuCI 页面、helper、menu、ACL
 assets/backup/backup.sh         每日配置备份脚本
 assets/sysctl/99-singbox.conf   IPv4/IPv6 forwarding
