@@ -240,8 +240,19 @@ bootstrap_if_needed() {
 	top=$(tar -tzf "$tmp/repo.tar.gz" | head -n 1 | cut -d/ -f1)
 	[ -n "$top" ] && [ -f "$tmp/$top/install.sh" ] || { rm -rf "$tmp"; die "资源包结构异常"; }
 	say "资源准备完成，启动安装/更新流程..."
-	SINGBOX_INSTALL_BOOTSTRAPPED=1 SINGBOX_INSTALL_REPO="$REPO_SLUG" SINGBOX_INSTALL_BRANCH="$REPO_BRANCH" SINGBOX_INSTALL_MODE="$MODE" \
-		sh "$tmp/$top/install.sh" "$@"
+	if [ $# -gt 0 ]; then
+		# Positional options (including a positional mode) are parsed by the
+		# child itself. Do not also inject SINGBOX_INSTALL_MODE here, otherwise
+		# the child sees the same mode twice and rejects it as duplicate.
+		# An environment-supplied mode is already inherited by the child.
+		SINGBOX_INSTALL_BOOTSTRAPPED=1 SINGBOX_INSTALL_REPO="$REPO_SLUG" SINGBOX_INSTALL_BRANCH="$REPO_BRANCH" \
+			sh "$tmp/$top/install.sh" "$@"
+	else
+		# Interactive menu choices and SINGBOX_INSTALL_MODE=... have no
+		# positional arguments, so pass the resolved mode explicitly.
+		SINGBOX_INSTALL_BOOTSTRAPPED=1 SINGBOX_INSTALL_REPO="$REPO_SLUG" SINGBOX_INSTALL_BRANCH="$REPO_BRANCH" SINGBOX_INSTALL_MODE="$MODE" \
+			sh "$tmp/$top/install.sh"
+	fi
 	local rc=$?
 	rm -rf "$tmp"
 	exit "$rc"
