@@ -81,8 +81,8 @@
   background-repeat: no-repeat;
   background-size: 22px 22px;
 }
-#app [class*="_cardHeader_"] > span[class*="_name_"][title="Steam"],
-#app [class*="group/card-header"] > span[title="Steam"] {
+#app [class*="_cardHeader_"] > span[class*="_name_"][title="游戏平台"],
+#app [class*="group/card-header"] > span[title="游戏平台"] {
   padding-left: 30px;
   background-image: url("./assets/policy-icons/Steam.png");
   background-position: left center;

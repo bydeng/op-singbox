@@ -91,7 +91,10 @@
           "geosite-cn",
           "geosite-microsoft@cn",
           "geosite-apple@cn",
-          "geosite-private"
+          "geosite-private",
+          "geosite-category-games@cn",
+          "geosite-category-games-cn",
+          "geosite-category-game-platforms-download@cn"
         ],
         "server": "ali"
       },
@@ -349,7 +352,7 @@
       ]
     },
     {
-      "tag": "Steam",
+      "tag": "游戏平台",
       "type": "selector",
       "outbounds": [
         "日本手动",
@@ -367,8 +370,10 @@
         "德国自动",
         "美国自动",
         "手动选择",
-        "自动选择"
-      ]
+        "自动选择",
+        "直连"
+      ],
+      "default": "自动选择"
     },
     {
       "tag": "哔哩哔哩",
@@ -545,7 +550,7 @@
         "Microsoft",
         "Apple",
         "Telegram",
-        "Steam",
+        "游戏平台",
         "哔哩哔哩",
         "日本手动",
         "香港手动",
@@ -693,6 +698,26 @@
         "outbound": "直连"
       },
       {
+        "rule_set": "geosite-category-game-platforms-download@cn",
+        "outbound": "直连"
+      },
+      {
+        "rule_set": "geosite-category-games@cn",
+        "outbound": "直连"
+      },
+      {
+        "rule_set": "geosite-category-games-cn",
+        "outbound": "直连"
+      },
+      {
+        "rule_set": "geosite-category-games-!cn",
+        "outbound": "游戏平台"
+      },
+      {
+        "rule_set": "geosite-category-game-platforms-download",
+        "outbound": "游戏平台"
+      },
+      {
         "rule_set": "geosite-category-ai-!cn",
         "outbound": "AI"
       },
@@ -731,14 +756,6 @@
       {
         "rule_set": "geosite-telegram",
         "outbound": "Telegram"
-      },
-      {
-        "rule_set": "geosite-steam@cn",
-        "outbound": "直连"
-      },
-      {
-        "rule_set": "geosite-steam",
-        "outbound": "Steam"
       },
       {
         "rule_set": "geosite-bilibili",
@@ -788,7 +805,12 @@
           "geosite-bilibili",
           "geosite-geolocation-!cn",
           "geosite-cn",
-          "geosite-private"
+          "geosite-private",
+          "geosite-category-games@cn",
+          "geosite-category-games-cn",
+          "geosite-category-game-platforms-download@cn",
+          "geosite-category-games-!cn",
+          "geosite-category-game-platforms-download"
         ],
         "type": "remote",
         "format": "binary",

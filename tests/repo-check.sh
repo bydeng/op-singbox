@@ -38,6 +38,8 @@ grep -A1 '"tag": "日本自动"' assets/yacd/group-icons.json | grep -q '"icon":
 grep -A1 '"tag": "美国自动"' assets/yacd/group-icons.json | grep -q '"icon": "US.png"' || fail "US mapping"
 grep -A1 '"tag": "Google"' assets/yacd/group-icons.json | grep -q '"icon": "Google_Search.png"' || fail "Google mapping"
 grep -A1 '"tag": "哔哩哔哩"' assets/yacd/group-icons.json | grep -q '"icon": "bilibili.png"' || fail "Bilibili mapping"
+grep -A1 '"tag": "游戏平台"' assets/yacd/group-icons.json | grep -q '"icon": "Steam.png"' || fail "game-platform icon mapping"
+if grep -q '"tag": "Steam"' assets/yacd/group-icons.json; then fail "legacy Steam group mapping must be merged into game-platform group"; fi
 
 # Keep both the legacy Yacd CSS-module selector and the current upstream
 # Tailwind card-header selector for every mapped group.
@@ -59,6 +61,19 @@ if grep -q 'API_SECRET.*-ge 8' install.sh; then fail "API secret length restrict
 if grep -q 'read_masked_tty\|stty -echo' install.sh; then fail "API secret and subscription input should remain visible"; fi
 grep -q 'WAIT_FOR_SUBSCRIPTION=1' install.sh || fail "missing manual-start state for fresh OpenWrt"
 grep -q 'ensure_providers_first' install.sh || fail "providers-first migration missing"
+
+# Unified game-platform selector replaces the Steam-only group. Domestic
+# download/CDN rules must be direct; foreign platforms route through the group.
+grep -q '"tag": "游戏平台"' config/config.example.json || fail "game-platform selector missing"
+grep -q '"outbound": "游戏平台"' config/config.example.json || fail "game-platform route missing"
+if grep -q '"outbound": "Steam"' config/config.example.json; then fail "legacy Steam outbound must not remain"; fi
+[ "$(grep -c '"outbound": "游戏平台"' config/config.example.json)" = 2 ] || fail "expected two game-platform proxy rules"
+for rs in 'geosite-category-game-platforms-download@cn' 'geosite-category-games@cn' 'geosite-category-games-cn' 'geosite-category-games-!cn' 'geosite-category-game-platforms-download'; do
+	grep -q "\"$rs\"" config/config.example.json || fail "game rule-set missing: $rs"
+done
+for rs in 'geosite-category-game-platforms-download@cn' 'geosite-category-games@cn' 'geosite-category-games-cn'; do
+	grep -A1 "\"rule_set\": \"$rs\"" config/config.example.json | grep -q '"outbound": "直连"' || fail "domestic game rule must be direct: $rs"
+done
 
 # Multi-NIC/multi-subnet coverage must stay interface-agnostic.
 grep -q '"auto_route": true' config/config.example.json || fail "TUN auto_route missing"
