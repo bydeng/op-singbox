@@ -26,6 +26,28 @@ BACKUP_ROOT="/root/singbox-install-backups"
 # Compatibility paths from the earlier repository name. They are only read
 # for migration/cleanup and are never used for new installs.
 LEGACY_RULES_UPDATER="/usr/libexec/op-singbox-update-rules"
+PROXY_STATE_DIR="/etc/singbox-install"
+PROXY_SELECTED_FILE="$PROXY_STATE_DIR/github-proxy"
+PROXY_CUSTOM_FILE="$PROXY_STATE_DIR/github-proxies.list"
+PROXY_DEFAULT_1="https://github.ddyb.cc/"
+PROXY_DEFAULT_2="https://ghp.ddyb.cc/"
+PROXY_PREFIX=""
+if [ "${SINGBOX_INSTALL_GITHUB_PROXY+x}" = x ]; then
+	PROXY_PREFIX="$SINGBOX_INSTALL_GITHUB_PROXY"
+elif [ -r "$PROXY_SELECTED_FILE" ]; then
+	IFS= read -r PROXY_PREFIX < "$PROXY_SELECTED_FILE" || true
+fi
+if [ -n "$PROXY_PREFIX" ]; then
+	case "$PROXY_PREFIX" in
+		http://*|https://*)
+			case "$PROXY_PREFIX" in
+				*/) ;;
+				*) PROXY_PREFIX="${PROXY_PREFIX}/" ;;
+			esac
+			;;
+		*) PROXY_PREFIX="" ;;
+	esac
+fi
 
 MODE="${SINGBOX_INSTALL_MODE:-${OP_SINGBOX_MODE:-}}"
 SINGBOX_VERSION="${SINGBOX_VERSION:-$VERSION_DEFAULT}"
@@ -57,9 +79,10 @@ singbox-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键
   sh install.sh yacd            仅注入/恢复 Yacd 策略组图标
   sh install.sh yacd-update     更新 Yacd 到上游 gh-pages 最新构建并恢复图标
   sh install.sh rules           手动下载、校验并更新规则集（不设定时任务）
+  sh install.sh proxy           添加/选择 GitHub 加速代理（也用于交互菜单第 5 项）
 
 选项:
-  --mode full|yacd|yacd-update|rules
+  --mode full|yacd|yacd-update|rules|proxy
                                 同一作用（可与 install.sh 后直接跟模式）
   --version <版本>              指定 reF1nd 版本，默认 1.14.6-reF1nd
   --config <目录|tar.gz包>      全量安装时导入私有配置包（含 config.json、
@@ -67,7 +90,7 @@ singbox-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键
   --help                        显示本帮助
 
 环境变量:
-  SINGBOX_INSTALL_MODE=full|yacd|yacd-update|rules
+  SINGBOX_INSTALL_MODE=full|yacd|yacd-update|rules|proxy
                                 适合 wget|sh 管道方式（非交互）
   SINGBOX_INSTALL_CONFIG=<路径>      等同 --config
   SINGBOX_INSTALL_API_SECRET=<值>    全新配置的 API secret（至少 8 位；也可交互输入）
@@ -76,6 +99,7 @@ singbox-install - 通用 OpenWrt 25.x / Debian / Ubuntu sing-box (reF1nd) 一键
   SINGBOX_VERSION=<版本>        等同 --version
   SINGBOX_SHA256=<sha256>       非默认版本时提供对应 .tar.gz 的 SHA256
   SINGBOX_INSTALL_REPO=<owner/repo>  仓库位置覆盖（默认 bydeng/singbox-install）
+  SINGBOX_INSTALL_GITHUB_PROXY=<前缀> 临时覆盖已选 GitHub 加速代理（空字符串=禁用）
   OP_YACD_REPO=<owner/repo>     Yacd 上游（默认 MetaCubeX/Yacd）
   OP_YACD_REF=<分支/标签>       Yacd 上游构建（默认 gh-pages）
   旧版 OP_SINGBOX_* 环境变量仍作为兼容别名接受。
@@ -128,6 +152,11 @@ fetch_with_mirror() {
 			*) mirror_prefix="${mirror_prefix}/" ;;
 		esac
 	fi
+	if [ -n "$PROXY_PREFIX" ] && is_github_download_url "$url"; then
+		say "使用已选 GitHub 加速代理：${PROXY_PREFIX}"
+		if fetch_file "${PROXY_PREFIX}${url}" "$dest" "$max_time"; then return 0; fi
+		warn "已选加速代理下载失败或超时，回退默认下载方式..."
+	fi
 	local mirror_tried=0
 	if [ "$prefer_mirror" = 1 ] && [ -n "$mirror_prefix" ]; then
 		say "尝试通过 GitHub 镜像下载（单次最长 ${max_time}s）..."
@@ -147,7 +176,7 @@ fetch_with_mirror() {
 parse_args() {
 	while [ $# -gt 0 ]; do
 		case "$1" in
-			full|yacd|yacd-update|update-yacd|rules|update-rules)
+			full|yacd|yacd-update|update-yacd|rules|update-rules|proxy)
 				[ -z "$MODE" ] || die "模式重复指定"
 				MODE="$1"; shift ;;
 			--mode)
@@ -176,8 +205,8 @@ parse_args() {
 	if [ "$MODE" = "update-yacd" ]; then MODE="yacd-update"; fi
 	if [ "$MODE" = "update-rules" ]; then MODE="rules"; fi
 	case "$MODE" in
-		""|full|yacd|yacd-update|rules) ;;
-		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update 或 rules）" ;;
+		""|full|yacd|yacd-update|rules|proxy) ;;
+		*) die "未知模式：$MODE（仅支持 full、yacd、yacd-update、rules 或 proxy）" ;;
 	esac
 	SINGBOX_VERSION="${SINGBOX_VERSION#v}"
 }
@@ -203,7 +232,7 @@ bootstrap_if_needed() {
 	top=$(tar -tzf "$tmp/repo.tar.gz" | head -n 1 | cut -d/ -f1)
 	[ -n "$top" ] && [ -f "$tmp/$top/install.sh" ] || { rm -rf "$tmp"; die "资源包结构异常"; }
 	say "资源准备完成，启动安装/更新流程..."
-	SINGBOX_INSTALL_BOOTSTRAPPED=1 SINGBOX_INSTALL_REPO="$REPO_SLUG" SINGBOX_INSTALL_BRANCH="$REPO_BRANCH" \
+	SINGBOX_INSTALL_BOOTSTRAPPED=1 SINGBOX_INSTALL_REPO="$REPO_SLUG" SINGBOX_INSTALL_BRANCH="$REPO_BRANCH" SINGBOX_INSTALL_MODE="$MODE" \
 		sh "$tmp/$top/install.sh" "$@"
 	local rc=$?
 	rm -rf "$tmp"
@@ -229,15 +258,16 @@ trap 'exit 129' HUP
 
 choose_mode() {
 	if [ ! -t 0 ] && [ ! -r /dev/tty ]; then
-		die "非交互环境请指定 full、yacd、yacd-update 或 rules，例如：sh install.sh full"
+		die "非交互环境请指定 full、yacd、yacd-update、rules 或 proxy，例如：sh install.sh full"
 	fi
 	printf '\n===== singbox-install =====\n'
 	printf '  1) 全量安装 / 更新 sing-box + 配置结构 + LuCI + Yacd 图标\n'
 	printf '  2) 仅注入 / 恢复 Yacd 策略组图标（不动 sing-box 配置和进程）\n'
 	printf '  3) 更新 Yacd 到上游最新构建，并自动恢复策略组图标\n'
 	printf '  4) 手动更新规则集（/tmp 下载校验后替换，不设定时任务）\n'
+	printf '  5) 添加代理（选择 GitHub 加速地址，应用到之后所有 GitHub 下载）\n'
 	printf '  0) 退出\n'
-	printf '请选择 [0-4]: '
+	printf '请选择 [0-5]: '
 	local choice=""
 	if [ -r /dev/tty ]; then read -r choice < /dev/tty || true; else read -r choice || true; fi
 	case "$choice" in
@@ -245,13 +275,132 @@ choose_mode() {
 		2) MODE=yacd ;;
 		3) MODE=yacd-update ;;
 		4) MODE=rules ;;
+		5) MODE=proxy ;;
 		0|"") exit 0 ;;
 		*) die "无效选择：$choice" ;;
 	esac
 }
 
+save_proxy_selection() {
+	mkdir -p "$PROXY_STATE_DIR" || die "无法创建代理配置目录：$PROXY_STATE_DIR"
+	chmod 0700 "$PROXY_STATE_DIR" || die "无法设置代理配置目录权限"
+	local tmp="${PROXY_SELECTED_FILE}.tmp.$$"
+	printf '%s\n' "$1" > "$tmp" || { rm -f "$tmp"; die "保存代理设置失败"; }
+	chmod 0600 "$tmp" || { rm -f "$tmp"; die "设置代理设置权限失败"; }
+	mv -f "$tmp" "$PROXY_SELECTED_FILE" || { rm -f "$tmp"; die "写入代理设置失败"; }
+}
+
+manage_proxy() {
+	# Interactive GitHub acceleration proxy picker. The chosen prefix is saved
+	# and prepended to every GitHub download URL used by this installer.
+	if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
+		die "代理设置需要在交互终端运行：sh install.sh proxy"
+	fi
+	mkdir -p "$PROXY_STATE_DIR" || die "无法创建代理配置目录：$PROXY_STATE_DIR"
+	chmod 0700 "$PROXY_STATE_DIR"
+	[ -f "$PROXY_CUSTOM_FILE" ] || : > "$PROXY_CUSTOM_FILE"
+	chmod 0600 "$PROXY_CUSTOM_FILE"
+	local list="/tmp/singbox-install-proxy-list.$$" choice custom selected i p mark=0
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		rm -f "$list"
+		{
+			printf '%s\n%s\n' "$PROXY_DEFAULT_1" "$PROXY_DEFAULT_2"
+			while IFS= read -r p || [ -n "$p" ]; do
+				[ -n "$p" ] || continue
+				printf '%s\n' "$p"
+			done < "$PROXY_CUSTOM_FILE"
+		} | awk '!seen[$0]++' > "$list" || die "无法生成代理列表"
+		chmod 0600 "$list"
+		printf '\n===== GitHub 加速代理（添加代理）=====\n' > /dev/tty
+		i=0
+		while IFS= read -r p; do
+			i=$((i + 1))
+			mark=""
+			[ "$p" = "$PROXY_PREFIX" ] && mark="  ← 当前"
+			printf '  %s) %s%s\n' "$i" "$p" "$mark" > /dev/tty
+		done < "$list"
+		printf '  a) 添加自定义代理地址\n' > /dev/tty
+		printf '  c) 清除 / 不使用加速代理\n' > /dev/tty
+		printf '  0) 返回\n' > /dev/tty
+		if [ -n "$PROXY_PREFIX" ]; then
+			printf '当前生效：%s（环境变量 SINGBOX_INSTALL_GITHUB_PROXY 可临时覆盖）\n' "$PROXY_PREFIX" > /dev/tty
+		else
+			printf '当前生效：未选择（使用默认下载策略）\n' > /dev/tty
+		fi
+		printf '请选择: ' > /dev/tty
+		choice=""
+		IFS= read -r choice < /dev/tty || choice=""
+		case "$choice" in
+			0|"")
+				rm -f "$list"
+				return 0 ;;
+			a|A)
+				printf '自定义代理前缀（例如 https://example.com/）: ' > /dev/tty
+				custom=""
+				IFS= read -r custom < /dev/tty || custom=""
+				if [ -n "$custom" ]; then
+					case "$custom" in
+						http://*|https://*) ;;
+						*) warn "代理地址必须以 http:// 或 https:// 开头"; continue ;;
+					esac
+					if printf '%s' "$custom" | grep -q '[[:space:]]'; then
+						warn "代理地址不能包含空白字符"
+						continue
+					fi
+					case "$custom" in
+						*/) ;;
+						*) custom="${custom}/" ;;
+					esac
+					if ! grep -Fxq "$custom" "$list"; then
+						printf '%s\n' "$custom" >> "$PROXY_CUSTOM_FILE" || die "保存自定义代理失败"
+					fi
+					unset SINGBOX_INSTALL_GITHUB_PROXY 2>/dev/null || true
+					save_proxy_selection "$custom"
+					PROXY_PREFIX="$custom"
+					rm -f "$list"
+					say "已选择 GitHub 加速代理：$PROXY_PREFIX"
+					return 0
+				fi
+				;;
+			c|C)
+				unset SINGBOX_INSTALL_GITHUB_PROXY 2>/dev/null || true
+				rm -f "$PROXY_SELECTED_FILE"
+				PROXY_PREFIX=""
+				rm -f "$list"
+				say "已清除 GitHub 加速代理选择；之后的下载使用默认策略"
+				return 0 ;;
+			*[!0-9]*)
+				warn "无效选择：$choice" ;;
+			*)
+				if [ "$choice" -ge 1 ] && [ "$choice" -le "$i" ]; then
+					selected=$(sed -n "${choice}p" "$list")
+					unset SINGBOX_INSTALL_GITHUB_PROXY 2>/dev/null || true
+					save_proxy_selection "$selected"
+					PROXY_PREFIX="$selected"
+					rm -f "$list"
+					say "已选择 GitHub 加速代理：$PROXY_PREFIX（之后的下载立即生效）"
+					return 0
+				fi
+				warn "无效选择：$choice" ;;
+		esac
+	done
+	rm -f "$list"
+	warn "输入次数过多，未修改代理设置"
+	return 0
+}
+
 require_root() {
 	[ "$(id -u 2>/dev/null || echo 1)" = "0" ] || die "必须用 root 在目标设备本地运行"
+}
+
+is_github_download_url() {
+	case "$1" in
+		https://github.com/*|https://api.github.com/*|https://codeload.github.com/*|\
+		https://raw.githubusercontent.com/*|https://objects.githubusercontent.com/*|\
+		https://release-assets.githubusercontent.com/*|https://gist.githubusercontent.com/*)
+			return 0 ;;
+	esac
+	return 1
 }
 
 check_platform() {
@@ -1063,8 +1212,25 @@ do_rules_update() {
 parse_args "$@"
 require_root
 check_platform
+# Show the interactive menu before bootstrapping when no mode was supplied.
+# This lets option 5 persist a GitHub proxy and apply it to the source-package
+# download itself within the same invocation.
+if [ -z "$MODE" ]; then
+	while :; do
+		choose_mode
+		if [ "$MODE" = "proxy" ]; then
+			manage_proxy
+			MODE=""
+			continue
+		fi
+		break
+	done
+fi
+if [ "$MODE" = "proxy" ]; then
+	manage_proxy
+	exit 0
+fi
 bootstrap_if_needed "$@"
-[ -n "$MODE" ] || choose_mode
 case "$MODE" in
 	full) do_full ;;
 	yacd) do_yacd ;;

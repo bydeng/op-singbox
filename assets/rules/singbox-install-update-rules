@@ -13,6 +13,22 @@ LOCK_DIR=/tmp/singbox-install-rules.lock
 WORK=""
 STAGE=""
 LOCK_HELD=0
+GITHUB_PROXY_PREFIX=""
+if [ "${SINGBOX_INSTALL_GITHUB_PROXY+x}" = x ]; then
+	GITHUB_PROXY_PREFIX="$SINGBOX_INSTALL_GITHUB_PROXY"
+elif [ -r /etc/singbox-install/github-proxy ]; then
+	IFS= read -r GITHUB_PROXY_PREFIX < /etc/singbox-install/github-proxy || true
+fi
+if [ -n "$GITHUB_PROXY_PREFIX" ]; then
+	case "$GITHUB_PROXY_PREFIX" in
+		http://*|https://*)
+			case "$GITHUB_PROXY_PREFIX" in
+				*/) ;;
+				*) GITHUB_PROXY_PREFIX="${GITHUB_PROXY_PREFIX}/" ;;
+			esac ;;
+		*) GITHUB_PROXY_PREFIX="" ;;
+	esac
+fi
 
 log() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
 die() { log "ERROR: $*"; exit 1; }
@@ -29,20 +45,53 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-fetch_url() {
-	# fetch_url <url> <destination>; never echo the URL.
+fetch_url_once() {
 	local url="$1" dest="$2"
 	rm -f "$dest"
 	if command -v uclient-fetch >/dev/null 2>&1; then
-		uclient-fetch -q -T 60 -O "$dest" "$url"
+		if command -v timeout >/dev/null 2>&1; then
+			timeout 120 uclient-fetch -q -T 60 -O "$dest" "$url"
+		else
+			uclient-fetch -q -T 60 -O "$dest" "$url"
+		fi
 	elif command -v curl >/dev/null 2>&1; then
 		curl -fsSL --connect-timeout 30 --max-time 300 -o "$dest" "$url"
 	elif command -v wget >/dev/null 2>&1; then
-		wget -q -T 60 -O "$dest" "$url"
+		if command -v timeout >/dev/null 2>&1; then
+			timeout 120 wget -q -T 60 -O "$dest" "$url"
+		else
+			wget -q -T 60 -O "$dest" "$url"
+		fi
 	else
 		return 1
 	fi
 	[ -s "$dest" ]
+}
+
+github_download_target() {
+	# Return the original GitHub URL, accepting the built-in gh-proxy prefix
+	# used by the rule config template. Never log the URL.
+	case "$1" in
+		https://gh-proxy.com/https://github.com/*|https://gh-proxy.com/https://raw.githubusercontent.com/*|\
+		https://gh-proxy.com/https://api.github.com/*|https://gh-proxy.com/https://codeload.github.com/*)
+			printf '%s' "${1#https://gh-proxy.com/}" ;;
+		https://github.com/*|https://raw.githubusercontent.com/*|https://api.github.com/*|https://codeload.github.com/*)
+			printf '%s' "$1" ;;
+		*) return 1 ;;
+	esac
+}
+
+fetch_url() {
+	# fetch_url <url> <destination>; never echo the URL. When a GitHub proxy
+	# is selected, every GitHub rule download tries the accelerated URL first,
+	# then falls back to the original configured URL if it fails.
+	local original="$1" dest="$2" target
+	if [ -n "$GITHUB_PROXY_PREFIX" ] && target=$(github_download_target "$original"); then
+		if fetch_url_once "${GITHUB_PROXY_PREFIX}${target}" "$dest"; then return 0; fi
+		rm -f "$dest"
+		log "selected GitHub proxy failed for a rule; falling back to configured URL"
+	fi
+	fetch_url_once "$original" "$dest"
 }
 
 reload_singbox() {

@@ -75,6 +75,11 @@ grep -q 'candidate sing-box check failed' assets/rules/singbox-install-update-ru
 grep -q 'RULES_UPDATER=' install.sh || fail "rule updater install path missing"
 grep -q '4) 手动更新规则集' install.sh || fail "interactive menu rule-update option missing"
 grep -q 'rules) do_rules_update' install.sh || fail "rules mode dispatch missing"
+grep -q '5) 添加代理' install.sh || fail "interactive menu GitHub proxy option missing"
+grep -q 'PROXY_DEFAULT_1="https://github.ddyb.cc/"' install.sh || fail "default GitHub proxy 1 missing"
+grep -q 'PROXY_DEFAULT_2="https://ghp.ddyb.cc/"' install.sh || fail "default GitHub proxy 2 missing"
+grep -q 'manage_proxy' install.sh || fail "proxy menu handler missing"
+grep -q 'GITHUB_PROXY_PREFIX' assets/rules/singbox-install-update-rules || fail "rule updater must honor selected GitHub proxy"
 
 # Bootstrap downloads must be bounded and prefer the mirror to avoid an
 # indefinite "downloading from GitHub" state on constrained networks.

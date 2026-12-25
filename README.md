@@ -53,6 +53,7 @@ sh /tmp/singbox-install.sh
 2. **仅修改 / 恢复 Yacd 图标**：只改 Yacd 静态前端，不动二进制、配置、订阅缓存和运行状态。
 3. **更新 Yacd**：从 `MetaCubeX/Yacd` 上游 `gh-pages` 拉取最新构建，备份并替换前端，自动重新注入策略组图标，不动 sing-box 配置和进程。
 4. **手动更新规则集**：下载到 `/tmp`，完整校验后原子替换本地规则；不创建任何定时任务，不影响订阅/服务设置。
+5. **添加代理**：选择 GitHub 加速代理。默认内置 `https://github.ddyb.cc/` 和 `https://ghp.ddyb.cc/`，也可添加自定义前缀；选中后，运行脚本的 GitHub 下载都会先添加该前缀。
 
 非交互：
 
@@ -61,6 +62,7 @@ sh install.sh full
 sh install.sh yacd
 sh install.sh yacd-update
 sh install.sh rules
+sh install.sh proxy
 ```
 
 `update-yacd` 是 `yacd-update` 的等价别名；`update-rules` 是 `rules` 的等价别名。
@@ -83,6 +85,26 @@ SINGBOX_INSTALL_MODE=yacd sh /tmp/singbox-install.sh
 环境变量使用 `SINGBOX_INSTALL_*` 前缀；旧版 `OP_SINGBOX_*` 环境变量仍作为兼容别名接受。
 
 在新版上运行一次 `full` 会自动添加新版配置备份 cron/更新器，并移除旧版更新器脚本、所有规则定时更新 crontab 行以及 Debian 的规则更新 cron.d 文件。旧目录 `/root/op-singbox-backups` 中的历史备份会保留供你手动回退，不会删除或移动到新备份目录。
+
+## GitHub 加速代理（菜单“添加代理”）
+
+交互菜单第 5 项或 `sh install.sh proxy` 会打开代理选择菜单。默认提供：
+
+- `https://github.ddyb.cc/`
+- `https://ghp.ddyb.cc/`
+
+也可以选择 `a` 添加自定义代理前缀（必须以 `http://` 或 `https://` 开头，脚本自动补末尾 `/`），或选择 `c` 清除选择。选择结果保存在 `/etc/singbox-install/github-proxy`，自定义列表在 `/etc/singbox-install/github-proxies.list`。
+
+选中后，脚本发起的所有 GitHub 下载都会优先使用“选中前缀 + 原始 GitHub URL”：
+
+- 启动阶段下载 `singbox-install` 源码包（codeload）
+- sing-box reF1nd 的 GitHub Release 二进制
+- Yacd 上游源码包
+- 手动/安装时规则更新中的 GitHub 规则 URL（会从 `gh-proxy.com` 前缀切到选中代理）
+
+选中代理失败或超时时，会回退默认直连/镜像策略；下载后的 SHA256 或规则候选配置校验不会被跳过。设置后从主菜单选择其他模式，本次下载立即使用新代理；即使脚本已经启动，也不用先退出重跑。
+
+临时覆盖可设置 `SINGBOX_INSTALL_GITHUB_PROXY=<前缀>`（设为空字符串可临时禁用）。该环境变量只影响当前进程，不改已保存的选择。
 
 ## Debian / Ubuntu 支持
 
